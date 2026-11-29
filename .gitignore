@@ -1,0 +1,56 @@
+# Local environment and credentials; commit placeholders only.
+.env
+.env.*
+!.env.example
+.credentials/
+credentials*.json
+service-account*.json
+service_account*.json
+*firebase-adminsdk*.json
+client_secret*.json
+application_default_credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Installed dependencies, model caches and generated builds.
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Tool caches and test reports.
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.code-review-graph/
+.eslintcache
+coverage/
+.coverage
+.coverage.*
+htmlcov/
+/coverage.xml
+/junit.xml
+playwright-report/
+test-results/
+*.log
+
+# Runtime documents, derived artifacts and emulator state.
+# Curated synthetic fixtures belong in tests/fixtures/ and stay tracked.
+/uploads/
+/private-documents/
+/data/
+/artifacts/
+/emulator-data/
+.firebase/
+
+# Operating-system metadata.
+.DS_Store
+Thumbs.db
+Desktop.ini

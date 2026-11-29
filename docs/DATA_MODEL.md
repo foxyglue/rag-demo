@@ -1,0 +1,25 @@
+# Data model and lifecycle
+
+## GCS
+Private bucket. Paths `workspaces/{uid}/documents/{doc_id}/versions/{version_id}/original/{safe_filename}` and `.../parsed/docling.json` plus optional manifest. Store generation, SHA-256 and pipeline fingerprint. Do not use untrusted path fragments. Parsed JSON version tied to Docling version. No public bucket or permanent signed URL. Define retention and soft-delete settings explicitly; deletion may not immediately eliminate retained provider copies.
+
+## Firestore
+Use owner-scoped paths or mandatory owner check on every read/write. Server manages status and metadata. Suggested schemas:
+
+- `workspaces/{uid}/documents/{doc_id}`: owner_id, display_name, active_version_id nullable, pending_version_id nullable, lifecycle_state (ACTIVE/DELETING/DELETED), latest_job_id, created_at, updated_at, deleted_at. Active version means ready for retrieval, not merely uploaded.
+- `.../documents/{doc_id}/versions/{version_id}`: owner_id, original_name, mime, bytes, gcs_path, gcs_generation, sha256, parsed_path, ocr_mode, page_count nullable, chunk_count, pipeline_fingerprint, state (UPLOADING/QUEUED/PROCESSING/READY/FAILED/OBSOLETE), created_at/indexed_at, error_code. Keep metadata tombstones; retain old bytes only under explicit policy.
+- `.../jobs/{job_id}`: doc/version/op, state (QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELLED), attempts, task_name, lease_owner/expiry, last_error, retryable, started_at, finished_at. Deterministic job/task identity for retry and reconciler. No raw stack traces in UI.
+- `.../chat_sessions/{session_id}`: owner_id, title, selected_document_ids (optional), created_at, updated_at, next_sequence, generation lease owner/expiry, memory summary/cursor/version/token count/unsummarized estimate. Session delete explicitly deletes subcollection messages; deleting parent alone is insufficient.
+- `.../chat_sessions/{session_id}/messages/{message_id}`: sequence (monotonic, transaction-assigned), turn_id, role, content, status (COMPLETE/STREAMING/INTERRUPTED/FAILED), created_at, model/provider, token counts, citations array; client_request_id for idempotency. Use bounded message size and paginated reads. Citation: source_id, document_id, version_id, chunk_id, file_name, page_numbers nullable, heading, no permanent signed URL. No full chunk copy required.
+- `quota_counters`: per user/day + provider/window counters, transaction reservations with expiry/reconciliation. Store UTC or provider-specific reset window explicitly. Rate limits are approximate enforcement against upstream limits, not guarantee.
+
+## Qdrant
+One collection per compatible embedding/chunking schema, named dense vector (768 float dims, cosine) and sparse vector (BM25). Payload: owner_id, document_id, version_id, chunk_index, raw_text, contextualized_text optional, heading_path, page_numbers nullable, content_type, token_count, source_item_refs, pipeline_fingerprint. Index owner_id, document_id, version_id or composite active key as needed. Deterministic UUIDv5 from owner/doc/version/chunk identity and pipeline fingerprint; same retry overwrites points. No unauthorized client access. Return payload, not vectors, for retrieval. Configure sparse IDF exactly once (Qdrant modifier if compatible with chosen FastEmbed model); verify tokenizer and corpus behavior.
+
+## State transition rules
+1. Reserve quota and write pending document/version/job transactionally; store upload; verify checksum; enqueue. If any external write fails, mark/reconcile; do not leave indefinitely queued jobs. Upload orphan cleanup with TTL.
+2. Worker claims lease, confirms job/version not deleted or superseded, checks artifact compatibility, writes deterministic points. Recheck authoritative state before activation. Verify expected point count/manifest; compare-and-set active_version_id in Firestore transaction. Failed replacement leaves old version active. Cleanup old points asynchronously.
+3. Retrieval uses allowed owner/doc/version pairs from Firestore (not independent lists that cross-match), prefilter both branches, recheck active state before context use. In-flight deletion cannot retract already transmitted answer; enforce revalidation before generation and citation access. Do not resurrect deleted docs on retries.
+4. Delete marks DELETING/tombstone first and removes active authorization, then deletes points/artifacts idempotently, then marks DELETED. Retry partial failures. Chat history remains unless user deletes it; old answers can contain deleted text. Citation resolves exact version or unavailable, never silently points to new one.
+5. Metadata-only change does not reembed unless text used for embedding changes. Reindex same file into new index version with same lifecycle. Embedding model/dimension change requires new collection and re-embedding all active docs; compatible parsed artifacts may be reused. Cutover only after verification; old collection cleanup approved.
+6. Reconciler compares jobs, storage and index manifests. Provide recovery command for orphaned queued jobs, expired leases, incomplete cleanup and rebuild. No distributed transaction claim across GCS/Firestore/Qdrant.
