@@ -6,7 +6,7 @@ A scalable, document-grounded conversational RAG portfolio PoC. Users upload and
 React + TypeScript + Vite + TanStack Router/Query + Tailwind/shadcn; FastAPI; separate Docling CPU worker; Google Cloud Storage, Firestore, Firebase Auth, Cloud Tasks; Qdrant Cloud with dense Gemini embeddings and FastEmbed BM25; OpenRouter for generation, rewriting, summarization and dedicated reranking; optional Gemini generation fallback; Docker Compose and Cloud Run.
 
 ## Getting started
-Phase 1 adds a **local, mock-only scaffold**. Only health checks exist: no authentication, uploads, ingestion, retrieval, or chat yet. The stack above describes the final design, not features already implemented. No cloud resources, AI calls, or benchmarks are part of initialization. Read AGENTS.md first.
+Phase 3 adds authenticated document/job endpoints, CPU Docling ingestion, version switching, delete and recovery. The default runtime uses **mock AI, SQLite metadata/index and private local files**, with no provider inference or cloud delivery. The frontend remains a health page; retrieval/chat/memory and public deployment are later phases. Read AGENTS.md and [Phase 3 implementation/verification](docs/PHASE_3_VERIFICATION.md) first. The first worker build downloads public CPU packages and pinned model weights and uses several GB of local disk.
 
 Prerequisites: Git, Docker Desktop with its Linux engine and Compose v2; for native development, Python 3.12, uv 0.13, Node.js 24 and working npm. Run commands from the project root in PowerShell. The first build downloads public images and packages and uses local disk/RAM.
 
@@ -33,15 +33,18 @@ docker compose down
 | Path | Purpose |
 |---|---|
 | `backend/main.py` | FastAPI API factory and `/healthz` |
-| `worker/main.py` | Independently runnable worker health scaffold; Docling comes in Phase 3 |
+| `worker/main.py`, `worker/run.py` | Worker health plus local dispatcher/reconciler; CLI can run one scan |
 | `shared/config.py` | Small shared configuration boundary; no persistent in-memory state |
 | `frontend/` | React/TypeScript, Vite, TanStack Router/Query, Tailwind; health page only |
 | `pyproject.toml`, `uv.lock` | Shared Python dependencies and exact resolution; dev tools excluded from images |
 | `frontend/package-lock.json` | Exact frontend dependency resolution; installed with `npm ci` |
 | `compose.yaml`, service Dockerfiles | Three independently built local images; Nginx serves the static frontend |
-| `tests/` | Deterministic health and configuration guard tests |
+| `shared/documents.py`, `shared/lifecycle.py` | Document lifecycle and durable metadata transactions |
+| `shared/storage.py`, `shared/index.py` | Local adapters and opt-in cloud adapter classes; no cloud activation |
+| `worker/parsing.py`, `worker/ingestion.py` | Isolated Docling CPU parsing, fencing, indexing and recovery |
+| `tests/` | Mock lifecycle/security/adapter tests and curated synthetic fixtures |
 
-No `.env` or credentials are required for the Phase 1 scaffold. Native processes read an optional root `.env`; environment variables take precedence. The running API/worker consume only APP_ENV, AI_PROVIDER_MODE, ALLOW_PAID_MODELS, LLM_FALLBACK_ENABLED, and QUEUE_PROVIDER. Real providers, non-local environments/queues, paid models, and fallback are rejected at startup. Compose explicitly supplies safe values and does not pass the root environment file or credentials into containers. Phase 2 setup and bounded host-only smoke checks are complete; see [verified results and limitations](docs/PHASE_2_VERIFICATION.md). This does not connect the scaffold to real AI or implement product features.
+Health checks require no credentials. Document endpoints require a Firebase ID token verified for `FIREBASE_PROJECT_ID`; no mock-token bypass is enabled by configuration. Native processes read optional root `.env`, with environment variables taking precedence. Settings enforce local/mock/no-paid/no-fallback, an ignored `RUNTIME_DIR`, and PRD limits (configurable downward). Compose passes only safe settings and the public Firebase project ID, with metadata/files on a named local volume shared by API/worker. It passes no keys or ADC. Real provider and cloud queue activation remain disabled. Phase 2 setup evidence is in [its verification report](docs/PHASE_2_VERIFICATION.md).
 
 Phase 2 project split: `GCP_PROJECT_ID` remains `rag-demo-516105` for infrastructure/ADC. The local Gemini key comes from separate unbilled project `gen-lang-client-0365403852`; no extra project-ID setting is needed to authenticate Gemini. Key/project association and dashboard quotas are recorded in the setup guide. This does not enable inference in the mock scaffold.
 
@@ -49,11 +52,11 @@ To create an optional local file without replacing an existing one:
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-uv sync --locked
-uv run --locked uvicorn backend.main:create_app --factory --host 127.0.0.1 --port 8000
+uv sync --locked --all-groups
+uv run --no-sync uvicorn backend.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-In another root terminal, the optional worker health process is `uv run --locked uvicorn worker.main:create_app --factory --host 127.0.0.1 --port 8001`. In a third terminal:
+For native ingestion, install the worker group with `uv sync --locked --all-groups`, prepare public model weights with `uv run --no-sync python -m scripts.prepare_docling`, and install Tesseract with `eng`/`ind` language data on PATH. Compose bundles these prerequisites and is the preferred OCR path. Then start `uv run --no-sync uvicorn worker.main:create_app --factory --host 127.0.0.1 --port 8001`. A one-shot recovery/dispatch command is `uv run --no-sync python -m worker.run`; `--loop` keeps polling. Run only one local dispatcher. In a third terminal:
 
 ```powershell
 Set-Location frontend
@@ -61,7 +64,7 @@ npm ci
 npm run dev
 ```
 
-Vite proxies `/healthz` to local API port 8000; container Nginx proxies it to the Compose API. Neither path needs CORS. Stop Compose before starting native processes on the same ports. Firebase integration, shadcn components, local queue behavior, and external adapters are deferred to their roadmap phases.
+Vite/Nginx currently proxy `/healthz` only; use API port 8000 directly for document REST calls. Stop Compose before using the same native ports. UI login/document screens remain Phase 6. Local queue hints are bounded and non-durable; authoritative jobs survive restarts and are rediscovered from SQLite. This single-host local volume is not a Cloud Run persistence strategy.
 
 On the inspected Windows host, Python on PATH was an MSYS build incompatible with uv, but uv found a normal Python 3.12 installation. If needed, supply its path with `uv sync --locked --python 'path/to/python.exe'`. The npm PowerShell shim on PATH was broken; its installed CLI works directly:
 
@@ -77,11 +80,11 @@ No global Node/npm/Python configuration was changed. Docker was initially stoppe
 From the root:
 
 ```powershell
-uv sync --locked --group setup
-uv run --locked --group setup pytest
-uv run --locked --group setup ruff check backend worker shared scripts tests
-uv run --locked --group setup ruff format --check backend worker shared scripts tests
-uv run --locked --group setup mypy
+uv sync --locked --all-groups
+uv run --no-sync pytest
+uv run --no-sync ruff check backend worker shared scripts tests
+uv run --no-sync ruff format --check backend worker shared scripts tests
+uv run --no-sync mypy
 ```
 
 From `frontend/`:
@@ -95,10 +98,11 @@ npm run build
 npm audit
 ```
 
-The component tests use mocked fetch responses, not AI services. Python tests also use mock HTTP transports; installing the setup group does not trigger inference. FastEmbed is a setup-only dependency, excluded from API/worker runtime images. Repeatable read-only checks use `uv run --locked --group setup python -m scripts.phase2_checks`; opt-in live checks and their limits are in the verification report. These checks do not establish RAG quality or isolation for future product routes. Phase review results and remaining deployment gates are recorded in [ROADMAP](docs/ROADMAP.md).
+Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases. Set `RUN_DOCLING_TESTS=1` after preparing model/OCR prerequisites to run them; no provider calls occur. FastEmbed and Docling are worker-only dependencies in images. Cloud SDKs are in the optional `cloud` group and their adapters are tested with doubles. Offline container acceptance and actual results are in [Phase 3 verification](docs/PHASE_3_VERIFICATION.md); it uses `--network none` and read-only synthetic fixtures. No RAG quality, live product IAM or cloud task delivery is claimed. Phase 2 host setup scripts remain separate and are not part of default checks.
 
 ## Documentation
-- [Phase 3 initial prompt](docs/PHASE_3_PROMPT.md) — copy when ready to authorize ingestion/lifecycle implementation
+- [Phase 3 verification](docs/PHASE_3_VERIFICATION.md) — implemented lifecycle, commands, actual tests and limitations
+- [Phase 3 initial prompt](docs/PHASE_3_PROMPT.md) — historical scope/authorization handoff
 - [Phase 2 setup](docs/PHASE_2_SETUP.md) — guided setup and acceptance checklist
 - [Phase 2 verification](docs/PHASE_2_VERIFICATION.md) — actual infrastructure/provider checks, cleanup, commands and limitations
 - [GCP resource plan](docs/GCP_RESOURCE_PLAN.md) — user-created dev resources, costs, retention and teardown

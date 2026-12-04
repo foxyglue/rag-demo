@@ -1,6 +1,23 @@
 # RAG pipeline
 
 ## Ingestion
+Phase 3 local implementation: Docling 2.155.0/core 2.109.0, HybridChunker with a
+custom UTF-8 byte counter (512-byte conservative target), separate raw/contextualized
+text and a hard 1,800-byte contextualized-input cap. This is explicitly an estimate,
+not a Gemini token count. Oversized contextual metadata fails safely; it is never
+silently truncated. The opt-in Gemini adapter additionally requires model
+`countTokens <= 1800` before embedding, reserves shared quota for both calls, and
+normalizes 768-dimensional finite/nonzero vectors. Mock and real pipelines have
+different fingerprints; Qdrant rejects the mock fingerprint. The runtime remains
+mock-only. Generation, query encoding and retrieval below remain later phases.
+
+PDF parsing uses pinned Heron/TableFormer CPU weights and Tesseract CLI `eng`/`ind`.
+Auto uses Docling's PDF-aware region policy; force uses full-page OCR, off disables
+it. DOCX/PPTX use native Office parsing; no embedded-image OCR is promised. DOCX
+page numbers are always null. PDF/PPTX retain only provenance supplied by Docling.
+All parsing is offline in a timed child process; parser diagnostics are suppressed.
+No VLM, picture description, or semantic image understanding is enabled.
+
 1. Authenticate, reserve quota, validate size, file signature and MIME; stream upload with a bounded byte counter, reject archives with unsafe expansion and malformed/unsupported inputs. Create immutable version and job; compute SHA-256 during upload. Same-content duplicate is a no-op within the same document when pipeline settings match. Store original in private GCS.
 2. Queue job with document/version/job IDs (no raw content); worker reads authoritative metadata and claims a bounded lease. Cloud Tasks authenticated POST, at-least-once delivery; handle duplicate deliveries and acknowledge only after durable success or permanent failure. Retry transient errors with bounded exponential backoff; preserve failure states, reconcile if dispatch/ack fails. See DATA_MODEL.
 3. Parse with Docling CPU. Auto OCR uses native text plus OCR for relevant bitmap areas according to supported pipeline; off disables OCR; force full-page OCR only where supported. Languages Indonesian/English subject to installed OCR engine. Validate page/slide count and enforce time/memory/input bounds, including DOCX or malformed files. Store DoclingDocument JSON and manifest (parser, OCR settings, version, source checksum) in GCS; reuse only when compatible. No semantic image analysis in scope.

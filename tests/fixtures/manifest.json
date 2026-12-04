@@ -1,0 +1,26 @@
+{
+  "geography.docx": {
+    "sha256": "0addeae66d325bf4b2c5c3db3273c0c963bbe3df60274fe1160cd496be722b0d",
+    "bytes": 36678,
+    "license": "CC0-1.0",
+    "source": "scripts/make_fixtures.py"
+  },
+  "geography.pptx": {
+    "sha256": "490657b9aa41d4942500bf16a5d97d99360d64e5a0f9af4d59ad05d4e4ca5b98",
+    "bytes": 28298,
+    "license": "CC0-1.0",
+    "source": "scripts/make_fixtures.py"
+  },
+  "geography.pdf": {
+    "sha256": "fad4ba66001312a1a9d95b279a3729ca51405c64e303266b80dd36553b5b09c9",
+    "bytes": 735,
+    "license": "CC0-1.0",
+    "source": "scripts/make_fixtures.py"
+  },
+  "scanned.pdf": {
+    "sha256": "79faf2a4864c8614070ad8fad1da1c2397cceea843a0a3a4e0ea8962936a5c49",
+    "bytes": 15445,
+    "license": "CC0-1.0",
+    "source": "scripts/make_fixtures.py"
+  }
+}

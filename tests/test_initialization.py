@@ -20,12 +20,14 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("factory,service", [(create_api, "api"), (create_worker, "worker")])
-def test_health_and_no_product_routes(factory: Callable[[], FastAPI], service: str) -> None:
+def test_health_and_authenticated_document_boundary(
+    factory: Callable[[], FastAPI], service: str
+) -> None:
     with TestClient(factory()) as client:
         response = client.get("/healthz")
         assert response.status_code == 200
         assert response.json() == {"status": "ok", "service": service, "mode": "mock"}
-        assert client.get("/api/v1/documents").status_code == 404
+        assert client.get("/api/v1/documents").status_code == (401 if service == "api" else 404)
         assert client.post("/internal/jobs/run", json={}).status_code == 404
 
 

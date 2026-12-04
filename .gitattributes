@@ -1,0 +1,4 @@
+# Preserve exact fixture bytes and checksums on every platform.
+tests/fixtures/*.pdf binary
+tests/fixtures/*.docx binary
+tests/fixtures/*.pptx binary

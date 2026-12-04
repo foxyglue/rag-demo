@@ -1,5 +1,5 @@
 # Product requirements — v1.0
-Status: finalized design baseline; Phase 1 initialization scaffold implemented. Product features and provider validation pending.
+Status: finalized design baseline; Phase 1/2 complete. Phase 3 local/mock ingestion and lifecycle acceptance passed. Remaining product features and live integration gates follow ROADMAP.md; this document defines final scope, not a claim that every requirement is already implemented.
 
 ## Objective
 Build a low-cost, production-oriented RAG PoC demonstrating document ingestion, hybrid retrieval, conditional reranking, conversational context engineering, source-grounded streaming answers, and horizontal scaling. A user should be able to upload a document, see its processing state, ask a question or follow-up, inspect sources, replace/reindex/delete the document, and retain chat history. Indonesian and English are primary evaluation languages.

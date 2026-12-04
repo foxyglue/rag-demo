@@ -1,6 +1,6 @@
 # System architecture
 
-Implementation status (2026-11-29): Phase 2 infrastructure and bounded host-only smoke checks are complete. The running application still provides API/worker health endpoints and a frontend health page only. Diagrams/interfaces below remain the target design; production queue, persistence and AI adapters are not wired into the scaffold. See ROADMAP.md and PHASE_2_VERIFICATION.md for evidence and phase gates.
+Implementation status (2026-12-02): Phase 3 implements authenticated document/job APIs and local CPU ingestion/lifecycle/reconciliation. API/worker use a shared local volume with SQLite metadata, filesystem objects and a SQLite mock vector index; AI remains mock-only. Cloud adapter classes exist but are not selected by runtime configuration. Cloud Tasks/OIDC delivery and Cloud Run remain Phase 9. The frontend is still a health page. Diagrams below show the target cloud topology; see PHASE_3_VERIFICATION.md for the implemented boundary.
 
 ```mermaid
 flowchart TD

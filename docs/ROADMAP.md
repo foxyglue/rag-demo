@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Phase 1 COMPLETE — acceptance verified locally on 2026-11-29. Phase 2 COMPLETE — approved development smoke-test acceptance passed on 2026-11-29; see [verification report](PHASE_2_VERIFICATION.md). Phase 3 AWAITS USER APPROVAL; phases 3–10 NOT STARTED. P0 baseline precedes P1 enhancements; both are intended final portfolio scope. Do one phase at a time, show tests and diffs, obtain user approval before continuing. Never activate billing or purchase credits without approval.
+Phase 1 COMPLETE — acceptance verified locally on 2026-11-29. Phase 2 COMPLETE — approved development smoke-test acceptance passed on 2026-11-29. Phase 3 COMPLETE for the local/mock acceptance boundary on 2026-12-02; see [verification and limitations](PHASE_3_VERIFICATION.md). STOPPED before Phase 4; user approval required. Phases 4–10 NOT STARTED. Earlier dated progress notes below are historical. Never activate billing or purchase credits without approval.
 
 | Phase | Deliverables | Acceptance / stop gate |
 |---|---|---|
@@ -15,9 +15,35 @@ Phase 1 COMPLETE — acceptance verified locally on 2026-11-29. Phase 2 COMPLETE
 | 9 — Cloud deployment | Build images, verify registry, deploy private worker + API + frontend, IAM/Tasks/SSE, CI/CD WIF, logs, budget/teardown | User approves resource costs; digest deployment and rollback verified, end-to-end cloud smoke tests, secret scan; no public launch until security passes. |
 | 10 — Scalability & portfolio | Approved bounded cloud load/scaling runs, README architecture/benchmark results/demo and cleanup docs | Compare 1/2 workers and max 1/3 API instances with observed counts, report bottlenecks and limits; user approves release and teardown. |
 
-Phase 2 setup is complete; [the setup guide](PHASE_2_SETUP.md) records configuration and historical evidence. Phase 3 is the next approval gate. P0 completion requires minimal cloud deploy when user approves; P1 target modes are not automatically enabled. If provider/registry support differs, record evidence and ask user before materially changing scope.
+Phase 2 setup is complete; [the setup guide](PHASE_2_SETUP.md) records configuration and historical evidence. Phase 3 was authorized through the supplied prompt and is reviewed below. Phase 4 is the next approval gate. P0 completion requires minimal cloud deploy when user approves; P1 target modes are not automatically enabled. If provider/registry support differs, record evidence and ask user before materially changing scope.
 
 Pre-Phase 3 handoff: [PHASE_3_PROMPT](PHASE_3_PROMPT.md) records the next-phase scope, prerequisites, guardrails and acceptance. Repository hygiene excludes local credentials/caches/runtime data while retaining source, lockfiles, documentation and curated synthetic fixtures. Preparing this prompt does not start Phase 3.
+
+## Phase 3 review — 2026-12-02
+
+**COMPLETE for local/mock acceptance; stopped before Phase 4.** Added authenticated
+document/job REST routes, isolated upload validation, immutable objects, transactional
+quota/version/idempotency state, CPU Docling/Tesseract/HybridChunker parsing, manifests,
+mock encoding/indexing, lease/fencing, atomic activation, delete/reindex/recovery,
+small cloud adapter classes with doubles, synthetic fixtures and CPU-only worker
+dependencies. Updated contracts, architecture, lifecycle/security notes and ADR 26–30.
+
+Final checks: **97 passed, 5 CPU opt-in cases skipped** in the default suite; Ruff
+lint/format passed (34 files), strict mypy passed (33 files). Native Docling three
+formats passed. All five offline image cases (including auto/force scanned OCR)
+passed again on the final image, as did delete/cleanup. Both images built; Compose
+config valid and all three containers healthy. API has no Docling/FastEmbed/Torch;
+worker is CPU-only; both run as UID 10001. Secret-value scan: zero matches across
+79 Git-eligible files. No secret values were printed. Git diff whitespace passed.
+
+Limits: one-host SQLite/filesystem runtime, bounded metadata history, no live cloud
+adapter/product IAM verification, no frontend login, no retrieval/chat/memory,
+no image vulnerability or scale benchmark. API/worker image sizes are respectively
+290,372,964 and 3,546,049,699 bytes; caches/images consume local disk. Local services
+remain running for review; `docker compose down` stops them while retaining the
+document volume. Do not use `down --volumes` for routine stopping. No cloud resource,
+queue state, paid inference, billing, registry publication, commit or push changed.
+See [full evidence, commands and remaining gates](PHASE_3_VERIFICATION.md).
 
 **Final Phase 2 review — 2026-11-29:** 53 mocked Python tests passed, Ruff lint/format and mypy (14 files) passed, Compose configuration valid and all three existing local containers healthy. Setup-only dependencies are absent from the runtime dependency tree. Secret scan across 52 Git-eligible files found zero matches to local key/endpoint values; no values printed. Live GCS test objects, Firestore test documents and Qdrant test collections are absent after cleanup; GCS soft-deleted bytes may remain for seven days. Budget verified IDR50,000/month, RAG-only scope. OpenRouter metadata after settling showed usage_daily=US$0 and 4/1,000 free requests used, 996 remaining; no per-endpoint quota guarantee inferred. Gemini, BM25/IDF/hybrid filters, rerank and Nemotron chat smoke checks passed. No frontend source changed, so frontend suites/image rebuilds were not repeated. Production identity invocation, UI auth, real pipeline security/quality and deployment are later-phase gates. Do not start Phase 3 without explicit user approval.
 

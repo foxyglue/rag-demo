@@ -11,6 +11,11 @@ services:
       ALLOW_PAID_MODELS: "false"
       LLM_FALLBACK_ENABLED: "false"
       QUEUE_PROVIDER: local
+      RUNTIME_DIR: /app/data
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+    volumes:
+      - runtime-data:/app/data
+    mem_limit: 1g
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -30,11 +35,17 @@ services:
       ALLOW_PAID_MODELS: "false"
       LLM_FALLBACK_ENABLED: "false"
       QUEUE_PROVIDER: local
+      RUNTIME_DIR: /app/data
+    volumes:
+      - runtime-data:/app/data
+    mem_limit: 4g
+    cpus: 2
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 5
+
       start_period: 10s
 
   frontend:
@@ -51,3 +62,6 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+volumes:
+  runtime-data:

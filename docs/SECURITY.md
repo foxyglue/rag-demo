@@ -13,4 +13,25 @@ File size and count, actual MIME/magic, safe path, archive expansion and parsing
 Per user: 20 chat requests/day, 20 docs, 100 MB storage, 2 active jobs; account for pending uploads and cleanup. Global limits per provider/model/endpoint according to verified shared upstream quota; Firestore transaction reserve calls/tokens before each request (including rewrite, rerank, summary, retries), use conservative rolling/minute and daily windows, reconcile actual usage and expired reservations. No per-instance-only counter. Do not assume OpenRouter rerank free quotas match chat; verify. Configure explicit safe model allowlist and free-only routing; `openrouter/free` exploratory alias must not route paid models. Paid fallback disabled unless user approves explicit limits; never evade upstream rate limits. Bounded retries with jitter, Retry-After, circuit breaking, graceful 429 with retry guidance. Budget alerts are alerts, not hard caps. Cap Cloud Run instances and dispatch rate; use local mock for heavy tests. Do not activate paid resources without consent. Document actual quota and billing before launch.
 
 ## Acceptance
+Phase 3 boundary: Firebase JWTs use Google's verifier for signature/audience/expiry,
+with explicit RS256, issuer, subject and numeric time checks. There is no env-driven
+fake token mode. Tests generate ephemeral RSA keys/certificates; no real login or
+revocation check was performed. Token revocation/user-disabled checks are not part
+of this verifier; valid tokens can remain usable until expiry. Review that policy
+before public deployment.
+
+Upload validation runs in a child process (20s wall timeout; Linux 512 MiB/15s CPU).
+Docling conversion runs in another child (270s wall; Linux 8 GiB virtual address
+ceiling/260s CPU, plus the worker container's 4 GiB memory cap). Native Windows has
+wall timeouts but no equivalent RLIMIT memory sandbox; use the Linux container for
+untrusted files. API bounds actual request bytes before multipart parsing and avoids
+system-temp document spooling. ZIP checks cover traversal, duplicates, encryption,
+expansion/ratio/member bounds, XML entities, external relationships and embedded
+active content. These controls are not a malware scanner or public-upload security
+certification. Runtime remains loopback/private, with no cloud/public deployment.
+
+Default test HTTP is blocked for requests-based adapters; provider test doubles are
+explicit. Offline image acceptance disables container networking. Cloud adapter
+classes do not establish live IAM/ADC parity or enable paid inference. Shared real
+provider reservations are conservative counters; no cost or upstream-limit guarantee.
 Cross-user doc/session/job/citation tests, malicious file tests, prompt injection fixtures, duplicate quota reservation tests, concurrent session lease tests, stale worker fencing tests, secret scan and log inspection. Ensure provider failure cannot trigger unapproved paid model or leak private inputs to an unapproved fallback. Public demo only after basic security and abuse controls pass.

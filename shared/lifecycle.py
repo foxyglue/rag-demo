@@ -1,0 +1,109 @@
+"""Authoritative metadata transactions. External IO stays outside these callbacks."""
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol, TypeVar
+
+State = dict[str, Any]
+T = TypeVar("T")
+
+
+class Problem(Exception):
+    def __init__(self, code: str, status: int = 409, retryable: bool = False):
+        self.code, self.status, self.retryable = code, status, retryable
+        super().__init__(code)
+
+
+def owner_key(uid: str) -> str:
+    return hashlib.sha256(uid.encode()).hexdigest()
+
+
+def empty_state() -> State:
+    return {"documents": {}, "versions": {}, "jobs": {}, "requests": {}}
+
+
+class Repository(Protocol):
+    def mutate(self, uid: str, change: Callable[[State], T]) -> T: ...
+    def owners(self) -> list[str]: ...
+
+
+class SQLiteRepository:
+    """Local single-host durable state; each call opens its own transaction."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS workspaces (uid TEXT PRIMARY KEY, body TEXT)")
+
+    def connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=30)
+
+    def mutate(self, uid: str, change: Callable[[State], T]) -> T:
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM workspaces WHERE uid=?", (uid,)).fetchone()
+            state = json.loads(row[0]) if row else empty_state()
+            before = json.dumps(state, ensure_ascii=True)
+            result = change(state)
+            body = json.dumps(state, ensure_ascii=True)
+            if len(body.encode()) > 800_000:
+                raise Problem("METADATA_LIMIT", 429)
+            if body != before:
+                db.execute("INSERT OR REPLACE INTO workspaces VALUES (?,?)", (uid, body))
+            return result
+
+    def owners(self) -> list[str]:
+        with self.connect() as db:
+            return [row[0] for row in db.execute("SELECT uid FROM workspaces")]
+
+
+class FirestoreRepository:
+    """One bounded metadata aggregate per workspace; no chunks or original text here."""
+
+    def __init__(self, client: Any):
+        self.client = client
+
+    def mutate(self, uid: str, change: Callable[[State], T]) -> T:
+        from google.cloud import firestore
+
+        ref = self.client.collection("ingestion_workspaces").document(owner_key(uid))
+
+        @firestore.transactional
+        def apply(transaction: Any) -> T:
+            snapshot = ref.get(transaction=transaction)
+            record = snapshot.to_dict() or {}
+            state = json.loads(record["body"]) if record else empty_state()
+            before = json.dumps(state, ensure_ascii=True)
+            result = change(state)
+            body = json.dumps(state, ensure_ascii=True)
+            if len(body.encode()) > 800_000:
+                raise Problem("METADATA_LIMIT", 429)
+            if body != before:
+                transaction.set(ref, {"uid": uid, "body": body})
+            return result
+
+        result: T = apply(self.client.transaction())
+        return result
+
+    def owners(self) -> list[str]:
+        return [
+            doc.to_dict()["uid"] for doc in self.client.collection("ingestion_workspaces").stream()
+        ]
+
+
+def document(state: State, doc_id: str) -> State:
+    doc: State | None = state["documents"].get(doc_id)
+    if doc is None:
+        raise Problem("NOT_FOUND", 404)
+    return doc
+
+
+def job_record(state: State, job_id: str) -> State:
+    job: State | None = state["jobs"].get(job_id)
+    if job is None:
+        raise Problem("NOT_FOUND", 404)
+    return job

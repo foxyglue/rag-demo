@@ -2,6 +2,79 @@
 
 Status: design decisions from planning conversation, not implementation results. Verify external service claims at Phase 2/9 and record dated official references. Proposed values are tunable; do not silently change scope.
 
+Current implementation evidence is recorded in the dated sections below; earlier
+Phase 2 "pending" notes are historical, superseded by ADR 25 and the final review.
+
+## Phase 3 decisions — 2026-12-01/02
+
+- **ADR 26 — Durable local acceptance, cloud activation stays gated.** Implement
+  small repository/storage/vector/encoder boundaries. SQLite and filesystem are
+  the default single-host path, shared through one Compose volume; no additional
+  database service is required. Firestore/GCS/Qdrant/Gemini adapter classes are
+  checked with doubles and never selected by default settings. Cloud Tasks remains
+  PAUSED; authenticated OIDC delivery is Phase 9. This does not repeat Phase 2 cloud
+  smoke tests or imply live adapter IAM parity. No billing, paid inference,
+  provisioning, collection creation or deployment was performed.
+- **ADR 27 — Bounded metadata aggregate.** For the 20-document PoC, serialize one
+  owner workspace's lifecycle metadata per SQLite row/Firestore document, with an
+  800,000-byte ceiling and 500 upload idempotency records. Transactions reserve
+  pending quota and fence activation. Store text/artifacts/vectors separately.
+  This is simpler than multiple transactional subcollections but limits sustained
+  history and causes per-workspace contention. Split the aggregate before scale;
+  do not advertise this local path as horizontally scalable Cloud Run storage.
+- **ADR 28 — Explicit parser/token budget and offline models.** Lock Docling
+  2.155.0/core 2.109.0, PyTorch CPU wheels from its explicit CPU index, HybridChunker
+  with a custom byte-count tokenizer (512-byte conservative target), max 2,000
+  chunks and max 1,800 bytes per contextualized text. Byte counts are estimates,
+  not provider tokens. The real adapter also requires Gemini countTokens <=1,800
+  before a 768-dimensional RETRIEVAL_DOCUMENT embedding. Baseline model/space is
+  unchanged; real countTokens integration was not live-tested in this phase.
+  Large contextual metadata fails safely instead of truncating. Mock dense/sparse
+  and real Gemini/BM25 fingerprints differ; Qdrant requires the real fingerprint
+  in the collection name and payload and checks cosine/768/IDF schema.
+- **ADR 29 — Native Office parsing, PDF OCR only.** PDF auto/off/force uses CPU
+  Tesseract CLI with English/Indonesian data. DOCX/PPTX extract native Office text;
+  force is rejected for Office files. DOCX has null pages; PDF/PPTX provenance is
+  copied only when supplied. No image descriptions/VLM or semantic OCR claims.
+  Validation and conversion are timed child processes, with Linux resource limits;
+  use Docker for untrusted input because native Windows lacks RLIMIT memory caps.
+- **ADR 30 — Recover external IO without distributed transactions.** Immutable
+  versions and fence-specific artifacts; deterministic vector IDs; exact point
+  manifest before transactional active-pointer switch. Failed replacement retains
+  active source. Delete revokes first; repeated tombstone cleanup covers late
+  writes. Reconciliation recovers upload commit gaps, queued/expired jobs and
+  obsolete cleanup. Four total attempts, bounded exponential delay; no paid/model
+  fallback. Reindex rebuilds a version from authoritative active source.
+
+Official sources checked 2026-12-01: [Docling formats](https://docling-project.github.io/docling/usage/supported_formats/),
+[HybridChunker API/example](https://docling-project.github.io/docling/_generated/examples/hybrid_chunking/),
+[full-page OCR](https://docling-project.github.io/docling/_generated/examples/full_page_ocr/),
+[Docling MIT code and separate model terms](https://github.com/docling-project/docling),
+[Heron Apache-2.0 model card](https://huggingface.co/docling-project/docling-layout-heron),
+[TableFormer CDLA-Permissive-2.0/Apache-2.0 model card](https://huggingface.co/docling-project/docling-models),
+[Tesseract license](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE),
+[traineddata license](https://github.com/tesseract-ocr/tessdata_fast/blob/main/LICENSE),
+[Firebase token verification requirements](https://firebase.google.com/docs/auth/admin/verify-id-tokens),
+[Google verifier API](https://google-auth.readthedocs.io/en/latest/reference/google.oauth2.id_token.html),
+[Gemini embeddings](https://aistudio.google.com/docs/embeddings).
+
+Pinned HF revisions were read from public model metadata, then downloaded without
+authentication: Heron `8f39ad3c0b4c58e9c2d2c84a38465abf757272d8`; TableFormer
+v2.3.0 `fc0f2d45e2218ea24bce5045f58a389aed16dc23`. Cache manifests retain file
+SHA-256 and runtime PDF parsing verifies them. Worker builds include only these
+parser weights, not a generation model. Retain model cards/notices; public image
+redistribution and vulnerability review remain Phase 9 gates.
+
+Final local evidence (2026-12-02): 97 automated tests passed, lint/format/mypy
+passed, all five offline CPU fixtures reached READY including scanned auto/force
+OCR, and Compose services are healthy. Tesseract 5.5.0 and actual `eng`/`ind`
+traineddata SHA-256 are in the pipeline fingerprint and verified before OCR;
+changed binaries/weights fail closed. Source plus parsed-artifact reservations
+share the per-user storage quota; index/cache/metadata space is separate.
+Read-only metadata callbacks do not emit writes when state is unchanged.
+No real provider/cloud product call was made. Full evidence and limitations:
+[PHASE_3_VERIFICATION](PHASE_3_VERIFICATION.md).
+
 | ADR | Decision | Rationale / trade-off |
 |---|---|---|
 | 01 | Production-oriented PoC, P0 then P1 | Demonstrate end-to-end design and measured scale; avoid enterprise complexity. |

@@ -7,6 +7,10 @@ dependencies = [
     "fastapi>=0.115,<1",
     "pydantic-settings>=2.7,<3",
     "uvicorn>=0.34,<1",
+    "python-multipart>=0.0.20,<1",
+    "pypdf>=6,<7",
+    "defusedxml>=0.7,<1",
+    "google-auth[requests]>=2.40,<3",
 ]
 
 [dependency-groups]
@@ -19,9 +23,29 @@ dev = [
 setup = [
     "fastembed>=0.9.1,<1",
 ]
+ingestion = [
+    "docling>=2.60,<3",
+    "docling-core[chunking]>=2.50,<3",
+    "fastembed==0.9.1",
+    "torch>=2.6,<3",
+    "torchvision>=0.21,<1",
+]
+cloud = [
+    "google-cloud-firestore>=2.21,<3",
+    "google-cloud-storage>=3,<4",
+]
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
