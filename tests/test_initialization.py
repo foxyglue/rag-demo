@@ -54,7 +54,7 @@ def test_unsafe_config_fails_without_echoing_values(
     monkeypatch: pytest.MonkeyPatch, factory: Callable[[], FastAPI], name: str, value: str
 ) -> None:
     monkeypatch.setenv(name, value)
-    with pytest.raises(RuntimeError, match="Invalid Phase 1 settings") as error:
+    with pytest.raises(RuntimeError, match="Invalid settings") as error:
         factory()
     assert value not in str(error.value)
 

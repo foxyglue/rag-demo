@@ -12,21 +12,25 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from backend.auth import verify_token
+from backend.chat_api import register_chat
+from backend.chat_store import ChatStore
+from backend.rag import Rag
 from shared.config import load_settings
 from shared.documents import Documents
+from shared.index import SQLiteIndex
 from shared.lifecycle import Problem, SQLiteRepository
+from shared.pipeline import pipeline_fingerprint
 from shared.storage import FileStorage
 
 
 def create_app(
     documents: Documents | None = None,
     verifier: Callable[[str], str] | None = None,
+    rag: Rag | None = None,
 ) -> FastAPI:
     settings = load_settings()
     app = FastAPI(title="rag-demo API", version="0.1.0")
     if documents is None:
-        from shared.pipeline import pipeline_fingerprint
-
         documents = Documents(
             SQLiteRepository(settings.runtime_dir / "metadata.sqlite"),
             FileStorage(settings.runtime_dir / "objects"),
@@ -82,6 +86,15 @@ def create_app(
 
     User: TypeAlias = Annotated[str, Depends(user)]  # noqa: UP040 - evaluated FastAPI metadata
     Key: TypeAlias = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]  # noqa: UP040
+
+    if rag is None and isinstance(service.repo, SQLiteRepository):
+        rag = Rag(
+            ChatStore(service.repo, settings, service.fingerprint),
+            SQLiteIndex(service.repo.path.parent / "index-mock.sqlite"),
+            settings,
+        )
+    if rag is not None:
+        register_chat(app, user, rag)
 
     async def upload(request: Request, uid: str, key: str, doc_id: str | None) -> dict[str, Any]:
         size = 0

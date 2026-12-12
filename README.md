@@ -6,7 +6,12 @@ A scalable, document-grounded conversational RAG portfolio PoC. Users upload and
 React + TypeScript + Vite + TanStack Router/Query + Tailwind/shadcn; FastAPI; separate Docling CPU worker; Google Cloud Storage, Firestore, Firebase Auth, Cloud Tasks; Qdrant Cloud with dense Gemini embeddings and FastEmbed BM25; OpenRouter for generation, rewriting, summarization and dedicated reranking; optional Gemini generation fallback; Docker Compose and Cloud Run.
 
 ## Getting started
-Phase 3 adds authenticated document/job endpoints, CPU Docling ingestion, version switching, delete and recovery. The default runtime uses **mock AI, SQLite metadata/index and private local files**, with no provider inference or cloud delivery. The frontend remains a health page; retrieval/chat/memory and public deployment are later phases. Read AGENTS.md and [Phase 3 implementation/verification](docs/PHASE_3_VERIFICATION.md) first. The first worker build downloads public CPU packages and pinned model weights and uses several GB of local disk.
+Phase 4 adds authenticated sessions and document-grounded SSE chat to the Phase 3
+CPU ingestion and lifecycle flow. The default runtime uses **mock AI, SQLite and
+private local files**. The frontend remains a health page. Session history is
+available via REST, and each question is processed independently. The first
+worker build downloads public CPU packages and pinned model weights and uses
+several GB of local disk. [Phase 4 verification](docs/PHASE_4_VERIFICATION.md)
 
 Prerequisites: Git, Docker Desktop with its Linux engine and Compose v2; for native development, Python 3.12, uv 0.13, Node.js 24 and working npm. Run commands from the project root in PowerShell. The first build downloads public images and packages and uses local disk/RAM.
 
@@ -33,6 +38,9 @@ docker compose down
 | Path | Purpose |
 |---|---|
 | `backend/main.py` | FastAPI API factory and `/healthz` |
+| `backend/chat_api.py` | Session REST, authenticated SSE and disconnect cleanup |
+| `backend/chat_store.py` | Durable sessions, attempt reservations, leases and final citation snapshots |
+| `backend/rag.py` | Retrieval orchestration, text reranking, evidence budget and stream validation |
 | `worker/main.py`, `worker/run.py` | Worker health plus local dispatcher/reconciler; CLI can run one scan |
 | `shared/config.py` | Small shared configuration boundary; no persistent in-memory state |
 | `frontend/` | React/TypeScript, Vite, TanStack Router/Query, Tailwind; health page only |
@@ -44,7 +52,14 @@ docker compose down
 | `worker/parsing.py`, `worker/ingestion.py` | Isolated Docling CPU parsing, fencing, indexing and recovery |
 | `tests/` | Mock lifecycle/security/adapter tests and curated synthetic fixtures |
 
-Health checks require no credentials. Document endpoints require a Firebase ID token verified for `FIREBASE_PROJECT_ID`; no mock-token bypass is enabled by configuration. Native processes read optional root `.env`, with environment variables taking precedence. Settings enforce local/mock/no-paid/no-fallback, an ignored `RUNTIME_DIR`, and PRD limits (configurable downward). Compose passes only safe settings and the public Firebase project ID, with metadata/files on a named local volume shared by API/worker. It passes no keys or ADC. Real provider and cloud queue activation remain disabled. Phase 2 setup evidence is in [its verification report](docs/PHASE_2_VERIFICATION.md).
+Health checks require no credentials. Document and chat endpoints require a Firebase
+ID token verified for `FIREBASE_PROJECT_ID`. Automated tests use a verifier double
+through the Python app factory. Native processes read optional root `.env`, with
+environment variables taking precedence. Settings enforce local/mock mode with
+paid inference and generation fallback disabled. Compose shares metadata, index
+and files through a local named volume and accepts `RERANK_MODE=off` (default) or
+`always`. It passes only safe settings and the public Firebase project ID.
+[Phase 2 verification](docs/PHASE_2_VERIFICATION.md)
 
 Phase 2 project split: `GCP_PROJECT_ID` remains `rag-demo-516105` for infrastructure/ADC. The local Gemini key comes from separate unbilled project `gen-lang-client-0365403852`; no extra project-ID setting is needed to authenticate Gemini. Key/project association and dashboard quotas are recorded in the setup guide. This does not enable inference in the mock scaffold.
 
@@ -64,7 +79,11 @@ npm ci
 npm run dev
 ```
 
-Vite/Nginx currently proxy `/healthz` only; use API port 8000 directly for document REST calls. Stop Compose before using the same native ports. UI login/document screens remain Phase 6. Local queue hints are bounded and non-durable; authoritative jobs survive restarts and are rediscovered from SQLite. This single-host local volume is not a Cloud Run persistence strategy.
+Vite/Nginx currently proxy `/healthz` only. Use API port 8000 directly for document
+and session calls. Stop Compose before using the same native ports. UI login and
+chat/document screens remain Phase 6. Local queue hints are bounded and
+non-durable. Authoritative jobs survive restarts and are rediscovered from
+SQLite. Cloud Run persistence requires a separate integration.
 
 On the inspected Windows host, Python on PATH was an MSYS build incompatible with uv, but uv found a normal Python 3.12 installation. If needed, supply its path with `uv sync --locked --python 'path/to/python.exe'`. The npm PowerShell shim on PATH was broken; its installed CLI works directly:
 
@@ -73,7 +92,40 @@ On the inspected Windows host, Python on PATH was an MSYS build incompatible wit
 function npm { & node 'C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js' @args }
 ```
 
-No global Node/npm/Python configuration was changed. Docker was initially stopped and was started for the local checks.
+The Phase 1 checks used this workaround without changing the global toolchain.
+
+## Try Core RAG
+
+The following test exercises worker indexing, authenticated SSE, a persisted
+answer, and exact-version source access with synthetic documents. It needs
+neither credentials nor the opt-in Docling/OCR tests.
+
+```powershell
+uv run --locked --no-sync pytest tests/test_core_rag.py -k worker_points_to_default_api
+```
+
+For the running API, configure `FIREBASE_PROJECT_ID`, obtain your Firebase ID
+token locally and index a demo document until it is READY. Ask about a literal
+term that occurs in it because the mock generation step extracts matching text.
+This PowerShell example collects the SSE response as text. A streaming client
+reads the same events incrementally.
+
+```powershell
+$api = 'http://127.0.0.1:8000/api/v1'
+$token = Read-Host 'Firebase ID token' -MaskInput
+$headers = @{ Authorization = "Bearer $token" }
+$session = Invoke-RestMethod -Method Post -Uri "$api/sessions" -Headers $headers `
+  -ContentType 'application/json' -Body '{"title":"Demo Core RAG"}'
+$body = @{ content = 'Apa informasi tentang Jakarta?'
+           client_request_id = [guid]::NewGuid().ToString('N') } | ConvertTo-Json -Compress
+(Invoke-WebRequest -Method Post -Uri "$api/sessions/$($session.id)/messages" `
+  -Headers $headers -ContentType 'application/json' -Body $body).Content
+Invoke-RestMethod -Uri "$api/sessions/$($session.id)/messages" -Headers $headers
+Remove-Variable token, headers
+```
+
+The fetch contract describes replay, retry and the citation source path.
+[API contract](docs/API_CONTRACT.md)
 
 ## Checks
 
@@ -98,9 +150,16 @@ npm run build
 npm audit
 ```
 
-Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases. Set `RUN_DOCLING_TESTS=1` after preparing model/OCR prerequisites to run them; no provider calls occur. FastEmbed and Docling are worker-only dependencies in images. Cloud SDKs are in the optional `cloud` group and their adapters are tested with doubles. Offline container acceptance and actual results are in [Phase 3 verification](docs/PHASE_3_VERIFICATION.md); it uses `--network none` and read-only synthetic fixtures. No RAG quality, live product IAM or cloud task delivery is claimed. Phase 2 host setup scripts remain separate and are not part of default checks.
+Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases. Set
+`RUN_DOCLING_TESTS=1` after preparing model/OCR prerequisites to run them. FastEmbed
+and Docling are worker-only dependencies in images. Cloud SDKs are in the
+optional `cloud` group and existing adapters use doubles in tests. The Core RAG
+suite checks orchestration and isolation on controlled fixtures. Semantic
+retrieval quality, product IAM and cloud task delivery require separate
+verification. [Phase 4 verification](docs/PHASE_4_VERIFICATION.md)
 
 ## Documentation
+- [Phase 4 verification](docs/PHASE_4_VERIFICATION.md) — Core RAG workflow, commands, checks and open gates
 - [Phase 3 verification](docs/PHASE_3_VERIFICATION.md) — implemented lifecycle, commands, actual tests and limitations
 - [Phase 3 initial prompt](docs/PHASE_3_PROMPT.md) — historical scope/authorization handoff
 - [Phase 2 setup](docs/PHASE_2_SETUP.md) — guided setup and acceptance checklist

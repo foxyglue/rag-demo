@@ -5,6 +5,29 @@ Status: design decisions from planning conversation, not implementation results.
 Current implementation evidence is recorded in the dated sections below; earlier
 Phase 2 "pending" notes are historical, superseded by ADR 25 and the final review.
 
+## Phase 4 decisions — 2026-12-09
+
+- **ADR 31 — Local mock retrieval pairs with the ingestion fingerprint.** Search
+  the existing SQLite index with exact owner and active-pair filters. Fuse two
+  deterministic rank lists and rerank text only in `always` mode. Controlled
+  vectors validate ranking without implying semantic quality. The existing
+  Gemini document and Qdrant ingestion adapters remain opt-in classes.
+- **ADR 32 — Persist the SSE baseline on the local metadata transaction.** Add
+  sessions, attempts and quota tables to SQLite so commit can fence on the lease
+  and on authoritative document state. Successful answers and source snapshots
+  commit before SSE completion. Replays return persisted JSON. Hold no SQL
+  transaction across retrieval or streaming. SQLite serializes local writes;
+  Firestore session parity and conversational memory remain Phase 5.
+- **ADR 33 — Provisional text, validated snapshots and explicit local budgets.**
+  Pass untrusted evidence in structured JSON, use application source IDs and
+  require a provider completion marker. Count UTF-8 bytes with a framing
+  allowance as a conservative mock budget and preserve whole questions and
+  evidence chunks. The mock budget and quotas apply only to the mock runtime.
+  No real provider contract changed. Before any real implementation or activation,
+  recheck official model IDs, tokenizer, task types, quotas, routing, query/IDF
+  compatibility and privacy, then record the sources/date and obtain approval
+  for inference.
+
 ## Phase 3 decisions — 2026-12-01/02
 
 - **ADR 26 — Durable local acceptance, cloud activation stays gated.** Implement

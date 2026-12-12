@@ -42,11 +42,16 @@ class SQLiteRepository:
     def connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=30)
 
+    @staticmethod
+    def read_workspace(db: sqlite3.Connection, uid: str) -> State:
+        row = db.execute("SELECT body FROM workspaces WHERE uid=?", (uid,)).fetchone()
+        state: State = json.loads(row[0]) if row else empty_state()
+        return state
+
     def mutate(self, uid: str, change: Callable[[State], T]) -> T:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT body FROM workspaces WHERE uid=?", (uid,)).fetchone()
-            state = json.loads(row[0]) if row else empty_state()
+            state = self.read_workspace(db, uid)
             before = json.dumps(state, ensure_ascii=True)
             result = change(state)
             body = json.dumps(state, ensure_ascii=True)

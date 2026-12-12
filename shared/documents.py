@@ -333,7 +333,10 @@ class Documents:
             doc = document(state, doc_id)
             if doc["lifecycle_state"] != "ACTIVE" or doc["active_version_id"] != version_id:
                 raise Problem("SOURCE_UNAVAILABLE", 404)
-            return dict(state["versions"][version_id])
+            version = state["versions"].get(version_id)
+            if not version or version["document_id"] != doc_id or version["state"] != "READY":
+                raise Problem("SOURCE_UNAVAILABLE", 404)
+            return dict(version)
 
         version = self.repo.mutate(uid, authorized)
         data = self.storage.get(version["gcs_path"])

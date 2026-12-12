@@ -13,6 +13,27 @@ File size and count, actual MIME/magic, safe path, archive expansion and parsing
 Per user: 20 chat requests/day, 20 docs, 100 MB storage, 2 active jobs; account for pending uploads and cleanup. Global limits per provider/model/endpoint according to verified shared upstream quota; Firestore transaction reserve calls/tokens before each request (including rewrite, rerank, summary, retries), use conservative rolling/minute and daily windows, reconcile actual usage and expired reservations. No per-instance-only counter. Do not assume OpenRouter rerank free quotas match chat; verify. Configure explicit safe model allowlist and free-only routing; `openrouter/free` exploratory alias must not route paid models. Paid fallback disabled unless user approves explicit limits; never evade upstream rate limits. Bounded retries with jitter, Retry-After, circuit breaking, graceful 429 with retry guidance. Budget alerts are alerts, not hard caps. Cap Cloud Run instances and dispatch rate; use local mock for heavy tests. Do not activate paid resources without consent. Document actual quota and billing before launch.
 
 ## Acceptance
+Phase 4 local chat uses the same Firebase verification as document routes.
+Session and source access is owner-scoped. Both SQLite ranking branches share
+the same exact document/version filter and verify payload ownership and
+fingerprint. Context construction uses current READY versions, and stream and
+commit checks guard against late replacement or deletion.
+
+The generator receives separate system instructions and serialized untrusted
+evidence, with no tools. Citation IDs are resolved from application context and
+validated before persistence. SSE deltas remain provisional until completion.
+Any bytes already streamed before revocation can remain on the client. Citation
+snapshots preserve history, and source access uses current exact-version
+authorization. Application error frames omit raw provider errors and inputs.
+
+Local quota reserves one admission per attempt, up to 20 per user per UTC day
+and 60 shared per fixed minute by default. Each attempt allows one query encode,
+one optional rerank and one generation stream. The request body, question,
+context, output and time are bounded. Retry requires a new explicit request ID;
+there are at most three retries per user turn. The counters and leases are stored
+in SQLite. These controls apply to the mock runtime and do not establish upstream
+RPM/TPM/RPD, privacy guarantees or public-deployment readiness.
+
 Phase 3 boundary: Firebase JWTs use Google's verifier for signature/audience/expiry,
 with explicit RS256, issuer, subject and numeric time checks. There is no env-driven
 fake token mode. Tests generate ephemeral RSA keys/certificates; no real login or

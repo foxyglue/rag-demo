@@ -1,6 +1,11 @@
 # Implementation roadmap
 
-Phase 1 COMPLETE — acceptance verified locally on 2026-11-29. Phase 2 COMPLETE — approved development smoke-test acceptance passed on 2026-11-29. Phase 3 COMPLETE for the local/mock acceptance boundary on 2026-12-02; see [verification and limitations](PHASE_3_VERIFICATION.md). STOPPED before Phase 4; user approval required. Phases 4–10 NOT STARTED. Earlier dated progress notes below are historical. Never activate billing or purchase credits without approval.
+Phases 1 and 2 are complete as of 2026-11-29. Phase 3 passed local/mock
+acceptance on 2026-12-02. Phase 4 passed local/mock acceptance on 2026-12-09
+and stopped at the Phase 5 approval gate. Phases 5–10 are pending. Earlier
+dated progress notes below are historical. Never activate billing or purchase
+credits without approval. [Phase 3 verification](PHASE_3_VERIFICATION.md),
+[Phase 4 verification](PHASE_4_VERIFICATION.md)
 
 | Phase | Deliverables | Acceptance / stop gate |
 |---|---|---|
@@ -8,14 +13,28 @@ Phase 1 COMPLETE — acceptance verified locally on 2026-11-29. Phase 2 COMPLETE
 | 2 — Infrastructure setup | Walk through GCP/Firebase/GCS/Firestore/Cloud Tasks/Qdrant/Gemini/OpenRouter setup, cost/region/terms check, least privilege, mock/emulator adapters | Explicit approval before external provisioning; verified provider capabilities and quotas recorded; local integration or approved dev smoke tests pass. |
 | 3 — Ingestion and lifecycle | Upload validation, jobs, Docling/OCR, parsed artifacts, chunks, embedding and sparse encoding, Qdrant upsert, versioning, delete/reindex, reconciliation | Valid fixtures READY, malformed failure, duplicate delivery idempotent, failed update leaves old active, deletion hides points, retry recovery. |
 | 4 — Core RAG | Auth and owner filters, hybrid RRF, query rewriting interface, reranker off/always, context builder, streaming, citations | Labeled fixtures retrieve evidence; no unauthorized chunks; rerank request uses text; fallback RRF; no fabricated citations; SSE persistence/interruption tests. |
-| 5 — Conversational baseline | Firestore sessions/messages, token-based sliding window, conditional rewrite, leases and idempotent turns | Follow-ups resolve; bounded history, race and isolation tests; durable chat across backend restarts; deleted documents not evidence. |
+| 5 — Conversational baseline | Firestore session/turn persistence and fencing parity, token-based sliding window, conditional rewrite | Follow-ups resolve; bounded history, race and isolation tests; durable chat across backend restarts; deleted documents not evidence. |
 | 6 — Frontend integration | Chat/document screens, Firebase Auth, status polling, SSE fetch stream, citation viewer, errors and retries | Playwright or equivalent tests cover upload-to-chat, replace/delete, unavailable citation, login and isolation; accessible UI. |
 | 7 — Enhanced memory/reranking | P1 batched summary and auto rerank, approved provider fallback, quota refinement, retrieval inspector, rebuild utility | Threshold/cursor/concurrency/failure tests, off/always/auto and memory eval on development set, no paid fallback; choose final modes only after evidence. |
 | 8 — Evaluation | Controlled retrieval/memory/OCR and CPU resource benchmarks, mock local load tests, small approved real-provider checks | Reproducible datasets/scripts, actual measurements and limitations, no invented results. |
 | 9 — Cloud deployment | Build images, verify registry, deploy private worker + API + frontend, IAM/Tasks/SSE, CI/CD WIF, logs, budget/teardown | User approves resource costs; digest deployment and rollback verified, end-to-end cloud smoke tests, secret scan; no public launch until security passes. |
 | 10 — Scalability & portfolio | Approved bounded cloud load/scaling runs, README architecture/benchmark results/demo and cleanup docs | Compare 1/2 workers and max 1/3 API instances with observed counts, report bottlenecks and limits; user approves release and teardown. |
 
-Phase 2 setup is complete; [the setup guide](PHASE_2_SETUP.md) records configuration and historical evidence. Phase 3 was authorized through the supplied prompt and is reviewed below. Phase 4 is the next approval gate. P0 completion requires minimal cloud deploy when user approves; P1 target modes are not automatically enabled. If provider/registry support differs, record evidence and ask user before materially changing scope.
+Phase 2 setup evidence and configuration are recorded in its guide. P0
+completion requires an approved minimal cloud deployment. P1 target modes
+require later validation and configuration. [Phase 2 setup](PHASE_2_SETUP.md)
+
+## Phase 4 review — 2026-12-09
+
+**COMPLETE for local/mock acceptance.** Added authenticated session and message
+routes, SQLite dense/sparse retrieval with RRF, text rerank off/always with a safe
+fallback, bounded evidence, streaming generation and citation validation.
+Local session persistence, leases, idempotency and quotas cover the SSE boundary.
+Final checks yielded 125 passing tests, five opt-in CPU skips, passing Ruff and
+mypy, valid Compose, successful API/worker builds and offline image checks.
+Conversation history as prompt input and Firestore session parity are Phase 5.
+Real provider inference and semantic evaluation remain open. Await explicit
+approval before starting Phase 5. [Verification and limitations](PHASE_4_VERIFICATION.md)
 
 Pre-Phase 3 handoff: [PHASE_3_PROMPT](PHASE_3_PROMPT.md) records the next-phase scope, prerequisites, guardrails and acceptance. Repository hygiene excludes local credentials/caches/runtime data while retaining source, lockfiles, documentation and curated synthetic fixtures. Preparing this prompt does not start Phase 3.
 

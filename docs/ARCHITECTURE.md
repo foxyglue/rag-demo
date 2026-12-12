@@ -1,6 +1,11 @@
 # System architecture
 
-Implementation status (2026-12-02): Phase 3 implements authenticated document/job APIs and local CPU ingestion/lifecycle/reconciliation. API/worker use a shared local volume with SQLite metadata, filesystem objects and a SQLite mock vector index; AI remains mock-only. Cloud adapter classes exist but are not selected by runtime configuration. Cloud Tasks/OIDC delivery and Cloud Run remain Phase 9. The frontend is still a health page. Diagrams below show the target cloud topology; see PHASE_3_VERIFICATION.md for the implemented boundary.
+Implementation status (2026-12-09). Phase 4 adds authenticated local sessions and
+streaming Core RAG to Phase 3 ingestion and versioning. API and worker share a
+local volume with SQLite metadata, filesystem objects and a SQLite mock vector
+index. AI runs in mock mode. The frontend is a health page. The diagrams below
+describe the target topology; the verification report diagrams describe the
+running Phase 4 path. [Phase 4 verification](PHASE_4_VERIFICATION.md)
 
 ```mermaid
 flowchart TD

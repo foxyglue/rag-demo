@@ -1,5 +1,29 @@
 # Data model and lifecycle
 
+## Phase 4 local sessions — 2026-12-09
+
+- `chat_sessions` in `metadata.sqlite` stores owner, title, selected document
+  IDs, timestamps and the next message sequence.
+- `chat_attempts` stores a unique owner/request ID and a hash of session, original
+  question and retry reference. The initial attempt stores the user message and
+  its sequence. Every attempt has a distinct assistant ID and sequence. Retries
+  reference the existing user ID. No history is loaded into generation.
+- The assistant ID fences the writer. Admission creates a 60-second lease in the
+  same transaction that writes the attempt and reserves quotas. A partial unique
+  index enforces one streaming attempt per session. Message reads and new
+  admissions reconcile expired attempts. Terminal states are `complete`,
+  `failed` and `interrupted`. Session deletion cascades to attempts.
+- Finalization checks the live lease, owner and authoritative current
+  document/version pairs in one SQLite write transaction. It stores the final
+  answer and immutable citation snapshots before successful completion frames.
+  Already delivered provisional deltas cannot be recalled. Snapshots remain
+  visible in history after source revocation. The exact-version source endpoint
+  independently checks current authorization.
+- `chat_quota` stores the latest UTC day bucket per user and fixed-minute bucket
+  shared across the API. An accepted attempt consumes one reservation. Replay,
+  conflicts and rolled-back admissions do not increment counters. These are
+  local gates. The Firestore session schema below is the future integration.
+
 ## Phase 3 implementation boundary — 2026-12-02
 
 Local defaults: `data/metadata.sqlite`, `data/objects/`, `data/index-mock.sqlite`.

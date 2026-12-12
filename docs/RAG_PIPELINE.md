@@ -9,7 +9,7 @@ silently truncated. The opt-in Gemini adapter additionally requires model
 `countTokens <= 1800` before embedding, reserves shared quota for both calls, and
 normalizes 768-dimensional finite/nonzero vectors. Mock and real pipelines have
 different fingerprints; Qdrant rejects the mock fingerprint. The runtime remains
-mock-only. Generation, query encoding and retrieval below remain later phases.
+mock-only. Phase 4 adds local query encoding, retrieval and generation.
 
 PDF parsing uses pinned Heron/TableFormer CPU weights and Tesseract CLI `eng`/`ind`.
 Auto uses Docling's PDF-aware region policy; force uses full-page OCR, off disables
@@ -26,6 +26,50 @@ No VLM, picture description, or semantic image understanding is enabled.
 6. Upsert deterministic IDs; check manifest completeness, transition active version atomically in Firestore, clean obsolete index points after activation. Do not expose incomplete versions. Retry does not create duplicates. Deletion and reindex follow DATA_MODEL.
 
 ## Retrieval
+
+### Phase 4 local implementation
+
+1. The session endpoint admits an authenticated, idempotent turn and snapshots
+   the document selection. The query rewriter passes the input through.
+2. `MockEncoder` encodes the query in the same mock space as the ingestion
+   worker. `SQLiteIndex.search` scans only owner and exact READY document/version
+   pairs. It excludes a mismatched index payload fingerprint and uses normalized
+   dense dot product and positive sparse term-weight dot product. Each branch
+   keeps its configured top-K (default 20) and uses chunk ID to break ties.
+3. `reciprocal_rank_fusion` sums `1 / (60 + rank)` per branch, orders by descending
+   fused score and breaks ties by chunk ID. The default candidate limit is 20.
+   In `always` mode the text reranker returns the top-N indexed results, with
+   validated count, distinct in-range indices and finite scores. Remaining
+   candidates retain RRF order so oversized or revoked candidates can be skipped
+   during assembly. On quota, timeout, unavailable or invalid response, all
+   candidates retain RRF order and SSE reports a safe degradation code.
+4. Re-read lifecycle and ownership before assembling up to five current chunks.
+   Deduplicate identical normalized raw text and skip near-duplicate chunks
+   within a document at 80% overlap of unique three-word sequences. The system
+   message and the JSON user/evidence payload have separate roles. Preserve raw/contextualized text,
+   headings, parser references and provenance fields. The application assigns
+   source IDs and reads file names from authoritative version metadata.
+5. The mock size estimate charges one budget unit per UTF-8 byte of serialized
+   input plus a 64-unit framing allowance. Document evidence can use up to 4,096,
+   and the full input plus 1,024 reserved for output can use up to 8,192. The
+   effective limits also respect smaller provider limits. Skip whole chunks that
+   exceed remaining budget and reject a question that cannot fit with the system
+   instructions. This estimate is a conservative local budget heuristic.
+   A real provider must enforce limits with its tokenizer.
+6. Empty context returns a fixed abstention. The mock generator extracts a
+   matching passage from structured evidence and otherwise abstains. The service
+   checks the selected evidence and generation lease before sending deltas and
+   again during finalization. A missing terminal marker, unknown or inconsistent
+   source IDs, or an oversized output produces a safe error. Persist the
+   complete answer and validated application-owned snapshots before `done`.
+
+The local index is a bounded single-host exact scan. Hash dense vectors and
+sparse term counts support deterministic tests. Semantic quality and BM25/IDF
+behavior require labeled evaluation in the compatible Gemini/FastEmbed/Qdrant
+path. Mock acceptance verifies the ranking and orchestration mechanics.
+
+### Target provider and conversational flow
+
 1. Validate Firebase token and session ownership; acquire one generation lease, reserve shared/per-user quota and persist user message idempotently. Load session memory and compact if needed (MEMORY_MANAGEMENT).
 2. Conditional rewrite: use recent history and summary to resolve pronouns, ellipsis, references; avoid rewriting clearly self-contained queries. Produce standalone text, preserve original intent, entities and language; use original query on recoverable rewrite failure, ask clarification if unresolved. No retrieval-answer hallucinations used as evidence.
 3. Encode standalone query into same dense space and BM25 sparse representation. Fetch authorized active doc/version pairs (and requested document selection, if any). Dense K=20 and sparse K=20, owner/version prefilter on both branches. Return IDs, scores, text and provenance payload (with_vectors=false). Use Qdrant RRF fusion to get top 20; use separate branch rank lists for auto policy (batch queries or supported equivalent; avoid redundant retrieval when possible). Define stable tie-break. Evaluate scores per branch, not raw dense vs sparse vs RRF comparisons. No universal cosine cutoff; calibrate relevance criteria by labeled queries. No evidence: abstain or request clarification.

@@ -3,7 +3,9 @@ import json
 import math
 import re
 import sqlite3
+from bisect import insort
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -142,6 +144,18 @@ class VectorIndex(Protocol):
     def delete(self, uid: str, doc: str, version: str) -> None: ...
 
 
+def reciprocal_rank_fusion(dense: list[State], sparse: list[State], limit: int) -> list[State]:
+    scores: dict[str, float] = {}
+    hits: dict[str, State] = {}
+    for branch in (dense, sparse):
+        for rank, hit in enumerate(branch, start=1):
+            identifier = hit["chunk_id"]
+            hits[identifier] = hit
+            scores[identifier] = scores.get(identifier, 0.0) + 1 / (60 + rank)
+    order = sorted(scores, key=lambda identifier: (-scores[identifier], identifier))
+    return [hits[identifier] for identifier in order[:limit]]
+
+
 class SQLiteIndex:
     def __init__(self, path: Path):
         self.path = path
@@ -151,6 +165,7 @@ class SQLiteIndex:
                 "CREATE TABLE IF NOT EXISTS points (id TEXT PRIMARY KEY, uid TEXT, "
                 "doc TEXT, version TEXT, body TEXT)"
             )
+            db.execute("CREATE INDEX IF NOT EXISTS points_workspace ON points(uid, doc, version)")
 
     def upsert(self, points: list[dict[str, Any]]) -> None:
         with sqlite3.connect(self.path, timeout=30) as db:
@@ -182,6 +197,56 @@ class SQLiteIndex:
             db.execute(
                 "DELETE FROM points WHERE uid=? AND doc=? AND version=?", (uid, doc, version)
             )
+
+    def search(
+        self,
+        uid: str,
+        active: dict[str, str],
+        fingerprint: str,
+        query: tuple[list[float], State],
+        dense_k: int,
+        sparse_k: int,
+    ) -> tuple[list[State], list[State]]:
+        if not active:
+            return [], []
+        query_dense, query_sparse = query
+        weights = dict(zip(query_sparse["indices"], query_sparse["values"], strict=True))
+        dense: list[tuple[float, str, State]] = []
+        sparse: list[tuple[float, str, State]] = []
+        pairs = ", ".join("(?, ?)" for _ in active)
+        params = [value for pair in active.items() for value in pair]
+        # shortcut: exact scan for the bounded local index, use a vector service for scale.
+        with closing(sqlite3.connect(self.path, timeout=5)) as db:
+            rows = db.execute(
+                f"SELECT id, doc, version, body FROM points WHERE uid=? "
+                f"AND (doc, version) IN (VALUES {pairs})",
+                [uid, *params],
+            )
+            for identifier, doc, version, body in rows:
+                point = json.loads(body)
+                payload = point["payload"]
+                if (
+                    payload.get("owner_id") != uid
+                    or payload.get("document_id") != doc
+                    or payload.get("version_id") != version
+                    or payload.get("pipeline_fingerprint") != fingerprint
+                ):
+                    continue
+                hit = dict(payload, chunk_id=identifier)
+                vector = point["vector"]
+                cosine = math.fsum(q * p for q, p in zip(query_dense, vector["dense"], strict=True))
+                terms = vector["sparse"]
+                dot = math.fsum(
+                    weights.get(term, 0.0) * value
+                    for term, value in zip(terms["indices"], terms["values"], strict=True)
+                )
+                for branch, score, k in ((dense, cosine, dense_k), (sparse, dot, sparse_k)):
+                    if not math.isfinite(score) or (branch is sparse and score <= 0):
+                        continue
+                    insort(branch, (-score, identifier, hit))
+                    if len(branch) > k:
+                        branch.pop()
+        return [hit for _, _, hit in dense], [hit for _, _, hit in sparse]
 
 
 class QdrantIndex:

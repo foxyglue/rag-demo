@@ -13,6 +13,7 @@ services:
       QUEUE_PROVIDER: local
       RUNTIME_DIR: /app/data
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      RERANK_MODE: ${RERANK_MODE:-off}
     volumes:
       - runtime-data:/app/data
     mem_limit: 1g
