@@ -7,10 +7,24 @@ import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from typing import Protocol
 from uuid import uuid4
 
 from shared.config import Settings
-from shared.lifecycle import Problem, SQLiteRepository, State
+from shared.lifecycle import Problem, Repository, SQLiteRepository, State
+
+HISTORY_LIMIT = 64
+LEASE_SECONDS = 60
+
+
+def request_signature(session_id: str, content: str, retry_of: str | None) -> str:
+    return hashlib.sha256(json.dumps([session_id, content, retry_of]).encode()).hexdigest()
+
+
+def check_selection(workspace: State, selected: list[str]) -> None:
+    docs = workspace["documents"]
+    if any(doc not in docs or docs[doc]["lifecycle_state"] != "ACTIVE" for doc in selected):
+        raise Problem("NOT_FOUND", 404)
 
 
 def active_versions(
@@ -42,6 +56,49 @@ class Attempt:
     selected: list[str] | None
 
 
+def eligible_hits(workspace: State, active: dict[str, str], ranked: list[State]) -> list[State]:
+    result = []
+    for hit in ranked:
+        if active.get(hit["document_id"]) == hit["version_id"]:
+            version = workspace["versions"][hit["version_id"]]
+            pages = None if version["extension"] == ".docx" else hit["page_numbers"]
+            result.append(dict(hit, file_name=version["original_name"], page_numbers=pages))
+    return result
+
+
+def check_evidence(active: dict[str, str], evidence: dict[str, str]) -> None:
+    if any(active.get(doc) != version for doc, version in evidence.items()):
+        raise Problem("EVIDENCE_CHANGED", 409, True)
+
+
+class ChatPersistence(Protocol):
+    @property
+    def repo(self) -> Repository: ...
+    @property
+    def fingerprint(self) -> str: ...
+    def create(self, uid: str, title: str, selected: list[str] | None) -> State: ...
+    def list_sessions(self, uid: str, cursor: str, limit: int) -> State: ...
+    def patch(self, uid: str, session_id: str, changes: State) -> State: ...
+    def delete(self, uid: str, session_id: str) -> None: ...
+    def messages(self, uid: str, session_id: str, cursor: int, limit: int) -> State: ...
+    def begin(
+        self, uid: str, session_id: str, request_id: str, content: str, retry_of: str | None
+    ) -> Attempt | State: ...
+    def recent_turns(self, attempt: Attempt) -> list[tuple[str, str]]: ...
+    def active(self, attempt: Attempt) -> dict[str, str]: ...
+    def eligible(self, attempt: Attempt, ranked: list[State]) -> list[State]: ...
+    def validate(self, attempt: Attempt, evidence: dict[str, str]) -> None: ...
+    def finish(
+        self,
+        attempt: Attempt,
+        evidence: dict[str, str],
+        answer: str,
+        citations: list[State],
+        degraded: str | None,
+    ) -> None: ...
+    def fail(self, attempt: Attempt, *, interrupted: bool, code: str) -> None: ...
+
+
 class ChatStore:
     def __init__(self, repo: SQLiteRepository, settings: Settings, fingerprint: str):
         self.repo, self.settings, self.fingerprint = repo, settings, fingerprint
@@ -66,6 +123,8 @@ class ChatStore:
                 CREATE UNIQUE INDEX IF NOT EXISTS chat_only_one_stream
                     ON chat_attempts(session_id) WHERE status='streaming';
                 CREATE INDEX IF NOT EXISTS chat_attempts_user ON chat_attempts(session_id, user_id);
+                CREATE INDEX IF NOT EXISTS chat_completed_history
+                    ON chat_attempts(session_id, sequence) WHERE status='complete';
                 CREATE TABLE IF NOT EXISTS chat_quota (
                     kind TEXT NOT NULL, subject TEXT NOT NULL, bucket INTEGER NOT NULL,
                     used INTEGER NOT NULL, PRIMARY KEY(kind, subject)
@@ -104,9 +163,7 @@ class ChatStore:
         self, db: sqlite3.Connection, uid: str, selected: list[str] | None
     ) -> None:
         if selected:
-            docs = self.repo.read_workspace(db, uid)["documents"]
-            if any(doc not in docs or docs[doc]["lifecycle_state"] != "ACTIVE" for doc in selected):
-                raise Problem("NOT_FOUND", 404)
+            check_selection(self.repo.read_workspace(db, uid), selected)
 
     def create(self, uid: str, title: str, selected: list[str] | None) -> State:
         session_id, now = uuid4().hex, time.time()
@@ -214,7 +271,7 @@ class ChatStore:
     def begin(
         self, uid: str, session_id: str, request_id: str, content: str, retry_of: str | None
     ) -> Attempt | State:
-        signature = hashlib.sha256(json.dumps([session_id, content, retry_of]).encode()).hexdigest()
+        signature = request_signature(session_id, content, retry_of)
         with self.transaction() as db:
             session = self.owned(db, uid, session_id)
             now = time.time()
@@ -284,7 +341,7 @@ class ChatStore:
                     question,
                     sequence,
                     now,
-                    now + 60,
+                    now + LEASE_SECONDS,
                 ),
             )
             db.execute(
@@ -294,6 +351,21 @@ class ChatStore:
             return Attempt(
                 uid, session_id, message_id, request_id, content, json.loads(session["selected"])
             )
+
+    def recent_turns(self, attempt: Attempt) -> list[tuple[str, str]]:
+        with self.transaction(write=False) as db:
+            self.check(db, attempt, {})
+            rows = db.execute(
+                "SELECT original.question, completed.answer FROM ("
+                "SELECT user_id, sequence, answer FROM chat_attempts "
+                "WHERE session_id=? AND status='complete' AND sequence < "
+                "(SELECT sequence FROM chat_attempts WHERE id=?) ORDER BY sequence DESC LIMIT ?"
+                ") AS completed JOIN chat_attempts AS original "
+                "ON original.session_id=? AND original.user_id=completed.user_id "
+                "AND original.user_sequence IS NOT NULL ORDER BY completed.sequence DESC",
+                (attempt.session_id, attempt.message_id, HISTORY_LIMIT, attempt.session_id),
+            )
+            return [(row["question"], row["answer"]) for row in rows]
 
     def active(self, attempt: Attempt) -> dict[str, str]:
         with self.transaction(write=False) as db:
@@ -306,13 +378,7 @@ class ChatStore:
             self.check(db, attempt, {})
             state = self.repo.read_workspace(db, attempt.uid)
             active = active_versions(state, attempt.selected, self.fingerprint)
-            result = []
-            for hit in ranked:
-                if active.get(hit["document_id"]) == hit["version_id"]:
-                    version = state["versions"][hit["version_id"]]
-                    pages = None if version["extension"] == ".docx" else hit["page_numbers"]
-                    result.append(dict(hit, file_name=version["original_name"], page_numbers=pages))
-            return result
+            return eligible_hits(state, active, ranked)
 
     def check(self, db: sqlite3.Connection, attempt: Attempt, evidence: dict[str, str]) -> None:
         if not db.execute(
@@ -324,8 +390,7 @@ class ChatStore:
         if evidence:
             state = self.repo.read_workspace(db, attempt.uid)
             active = active_versions(state, attempt.selected, self.fingerprint)
-            if any(active.get(doc) != version for doc, version in evidence.items()):
-                raise Problem("EVIDENCE_CHANGED", 409, True)
+            check_evidence(active, evidence)
 
     def validate(self, attempt: Attempt, evidence: dict[str, str]) -> None:
         with self.transaction(write=False) as db:
@@ -349,11 +414,17 @@ class ChatStore:
 
     def fail(self, attempt: Attempt, *, interrupted: bool, code: str) -> None:
         with self.transaction() as db:
+            now = time.time()
             db.execute(
-                "UPDATE chat_attempts SET status=?,lease_until=NULL,error_code=? "
+                "UPDATE chat_attempts SET "
+                "status=CASE WHEN lease_until<=? THEN 'interrupted' ELSE ? END,"
+                "error_code=CASE WHEN lease_until<=? THEN 'GENERATION_INTERRUPTED' ELSE ? END,"
+                "lease_until=NULL "
                 "WHERE id=? AND uid=? AND session_id=? AND status='streaming'",
                 (
+                    now,
                     "interrupted" if interrupted else "failed",
+                    now,
                     code,
                     attempt.message_id,
                     attempt.uid,

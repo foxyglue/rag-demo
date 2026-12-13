@@ -1,11 +1,13 @@
 # Implementation roadmap
 
 Phases 1 and 2 are complete as of 2026-11-29. Phase 3 passed local/mock
-acceptance on 2026-12-02. Phase 4 passed local/mock acceptance on 2026-12-09
-and stopped at the Phase 5 approval gate. Phases 5–10 are pending. Earlier
-dated progress notes below are historical. Never activate billing or purchase
-credits without approval. [Phase 3 verification](PHASE_3_VERIFICATION.md),
-[Phase 4 verification](PHASE_4_VERIFICATION.md)
+acceptance on 2026-12-02. Phase 4 passed local/mock acceptance on 2026-12-09.
+Phase 5 passed local/mock and local Firestore emulator acceptance on 2026-12-12.
+Phases 6–10 are pending. Earlier dated progress notes below are historical.
+Never activate billing or purchase credits without approval.
+[Phase 3 verification](PHASE_3_VERIFICATION.md),
+[Phase 4 verification](PHASE_4_VERIFICATION.md),
+[Phase 5 verification](PHASE_5_VERIFICATION.md)
 
 | Phase | Deliverables | Acceptance / stop gate |
 |---|---|---|
@@ -14,15 +16,55 @@ credits without approval. [Phase 3 verification](PHASE_3_VERIFICATION.md),
 | 3 — Ingestion and lifecycle | Upload validation, jobs, Docling/OCR, parsed artifacts, chunks, embedding and sparse encoding, Qdrant upsert, versioning, delete/reindex, reconciliation | Valid fixtures READY, malformed failure, duplicate delivery idempotent, failed update leaves old active, deletion hides points, retry recovery. |
 | 4 — Core RAG | Auth and owner filters, hybrid RRF, query rewriting interface, reranker off/always, context builder, streaming, citations | Labeled fixtures retrieve evidence; no unauthorized chunks; rerank request uses text; fallback RRF; no fabricated citations; SSE persistence/interruption tests. |
 | 5 — Conversational baseline | Firestore session/turn persistence and fencing parity, token-based sliding window, conditional rewrite | Follow-ups resolve; bounded history, race and isolation tests; durable chat across backend restarts; deleted documents not evidence. |
-| 6 — Frontend integration | Chat/document screens, Firebase Auth, status polling, SSE fetch stream, citation viewer, errors and retries | Playwright or equivalent tests cover upload-to-chat, replace/delete, unavailable citation, login and isolation; accessible UI. |
-| 7 — Enhanced memory/reranking | P1 batched summary and auto rerank, approved provider fallback, quota refinement, retrieval inspector, rebuild utility | Threshold/cursor/concurrency/failure tests, off/always/auto and memory eval on development set, no paid fallback; choose final modes only after evidence. |
-| 8 — Evaluation | Controlled retrieval/memory/OCR and CPU resource benchmarks, mock local load tests, small approved real-provider checks | Reproducible datasets/scripts, actual measurements and limitations, no invented results. |
-| 9 — Cloud deployment | Build images, verify registry, deploy private worker + API + frontend, IAM/Tasks/SSE, CI/CD WIF, logs, budget/teardown | User approves resource costs; digest deployment and rollback verified, end-to-end cloud smoke tests, secret scan; no public launch until security passes. |
+| 6 — Frontend integration | Connect Firebase sign-in and chat/document screens to the existing API. Add status polling, SSE via fetch, citation viewing, errors and retries. | Playwright or equivalent tests cover login, isolation, upload-to-chat, replacement, deletion and unavailable citations with the local/mock baseline. Verify UI accessibility. |
+| 7 — Enhanced memory, reranking and AI integration | Wire opt-in Gemini/FastEmbed/Qdrant hybrid retrieval and OpenRouter rewrite, streaming generation, text reranking and batched summaries. Add token and quota controls, auto rerank, retrieval inspector and rebuild utility. | Verify provider wiring with doubles and synthetic fixtures, including owner/version filtering, SSE and citations, memory cursor and fallback behavior. Test rerank modes on a development set. Keep mock defaults and paid fallback disabled. |
+| 8 — Evaluation | Measure rewrite, retrieval, reranking, answer grounding, memory, OCR and CPU use. Run mock local load tests and small real-provider smoke tests with separate approval. | Report reproducible datasets and scripts, measured quality, latency and usage, and limitations. Use the evidence to choose final modes. |
+| 9 — Cloud deployment | Wire Firestore cloud, GCS and Cloud Tasks with service identities and a private OIDC-authenticated worker. Configure approved AI and Qdrant settings. Build images, verify registry, deploy worker/API/frontend, and set up logs, CI/CD with WIF, and budget and teardown controls. | Obtain resource cost and deployment approval. Verify pinned digests, rollback, IAM, end-to-end cloud behavior, SSE and secret scanning. Public launch requires security acceptance and separate approval. |
 | 10 — Scalability & portfolio | Approved bounded cloud load/scaling runs, README architecture/benchmark results/demo and cleanup docs | Compare 1/2 workers and max 1/3 API instances with observed counts, report bottlenecks and limits; user approves release and teardown. |
+
+## Runtime component integration
+
+SQLite is a working local database and remains the default. Phase 5 added an
+opt-in Firestore emulator path for chat and document metadata. File storage,
+the local dispatcher and the SQLite search index also provide working local
+behavior. Mock AI providers let the application exercise that behavior with
+deterministic inputs and outputs.
+
+| Component | Current application path | Existing evidence | Planned integration and evaluation |
+|---|---|---|---|
+| Query rewriting | `MockRewriter` resolves supported follow-ups via `FOLLOW_UP` and `TOPIC`. | Phase 5 fixtures verify resolution, clarification and replay. Phase 2 ran a synthetic OpenRouter rewrite. | **Phase 7** — Add an opt-in `LLMRewriter` that takes the original question and bounded session history and returns pass-through, rewrite or clarification. Keep the two rules in the mock path. **Phase 8** — Evaluate references to leave policies, ambiguous references and standalone questions. |
+| Answer generation | `MockGenerator` extracts matching chunk text. SSE and citation validation are wired. | Phase 4/5 tests cover durable answers and citations before the completion frames. Phase 2 ran a synthetic OpenRouter stream. | **Phase 7** — Wire an opt-in OpenRouter streaming generator with provider context limits, citation validation and commit-before-`done`. Keep provider fallback disabled until separately approved. **Phase 8** — Evaluate answers and citation grounding. |
+| Reranking | `MockReranker` scores text by term overlap. `off` and `always` are available. | Phase 4 tests cover rank validation and fallback to RRF order. Phase 2 tested the dedicated rerank endpoint. | **Phase 7** — Wire opt-in OpenRouter text reranking, add a testable `auto` policy and preserve RRF order on rerank failure. **Phase 8** — Compare quality and latency across `off`, `always` and `auto`. |
+| Embedding and search | `MockEncoder` makes hash-based dense vectors and sparse term counts. `SQLiteIndex` stores and searches those points on disk. `GeminiBM25Encoder` implements document encoding and `QdrantIndex` implements write, ID lookup and delete. | Phase 3/4 exercised the local index. Phase 2 smoke tests covered Gemini document/query embeddings and FastEmbed BM25 with Qdrant dense/sparse search and RRF. | **Phase 7** — Wire Gemini document and query encoding with their respective task types, FastEmbed BM25, and Qdrant hybrid search filtered by owner and active document/version pairs. Keep real and mock fingerprints and collections separate. **Phase 8** — Measure retrieval with labeled fixtures. **Phase 9** — Configure the approved cloud collection for deployment. |
+| Memory and quotas | Sliding window, lease, replay and durable app quotas are implemented. The mock context budget uses a UTF-8 byte estimate. | Phase 5 verified bounded history, restart, replay and lease recovery. Phase 2 ran a synthetic OpenRouter summary request. | **Phase 7** — Add batched summaries with a durable cursor, provider-appropriate token accounting and per-call quota reservations. Preserve raw history and ground citations in active documents. **Phase 8** — Measure context retention, follow-up quality, usage and call cost. |
+| Sessions, document metadata and files | SQLite and `FileStorage` serve the local application. Firestore chat and metadata share the opt-in emulator database. `GCSStorage` is available as an adapter. | Phase 3 verified local storage. Phase 5 verified Firestore chat through a double and SDK emulator. Phase 2 ran separate GCS and Firestore cloud round-trips via setup scripts. | **Phase 9** — Wire cloud Firestore and GCS using service identities. In Firestore, check the lease and active document versions in the same transaction as the final answer. Keep local data separate. |
+| Parsing and task delivery | The worker uses CPU Docling/Tesseract. `SyntheticParser` is a test double. The local dispatcher recovers durable jobs from metadata. | Phase 3 exercised production parser code with native PDF/DOCX/PPTX and offline image OCR fixtures. Phase 2 checked the Cloud Tasks queue and IAM during setup. | **Phase 8** — Measure OCR and CPU usage. **Phase 9** — Wire Cloud Tasks to the private worker with OIDC, bounded retries and recovery. |
+| Auth and frontend | The backend verifies Firebase ID tokens. The frontend shows health. Tests inject a verifier or stub browser fetch. | Phase 3 verified token signatures and user isolation with test credentials. Phase 2 checked Firebase configuration. | **Phase 6** — Add Firebase sign-in and chat/document screens using REST and SSE. **Phase 9** — Verify deployed auth configuration and isolation. |
+
+Keep test doubles, synthetic fixtures and HTTP stubs in automated suites. Use
+mock AI for automated and large load tests. Phase 2 smoke checks establish
+individual service compatibility. Phase 5 emulator checks establish local SDK
+behavior. End-to-end real-provider smoke tests require separate approval in
+Phase 8. Recheck provider contracts, models and quotas against official sources
+before integration and live use, and record the evidence in DECISIONS.md.
+Cloud provisioning, deployment and paid inference require separate approval.
+[Phase 2 smoke results](PHASE_2_VERIFICATION.md#live-smoke-results-and-cleanup)
+[Phase 3 implementation and checks](PHASE_3_VERIFICATION.md)
+[Phase 4 verification](PHASE_4_VERIFICATION.md)
+[Phase 5 emulator and mock verification](PHASE_5_VERIFICATION.md)
 
 Phase 2 setup evidence and configuration are recorded in its guide. P0
 completion requires an approved minimal cloud deployment. P1 target modes
 require later validation and configuration. [Phase 2 setup](PHASE_2_SETUP.md)
+
+## Phase 5 review — 2026-12-12
+
+**COMPLETE for SQLite/mock, Firestore double and local emulator acceptance.**
+The backend reads a bounded sliding window and conditionally rewrites supported
+follow-ups. Both stores pass mock contract and version-fencing cases. The
+Firestore SDK smoke passed against the local emulator. Compose and offline API
+and worker image checks passed. Live provider and cloud verification remain
+open. Await explicit approval before Phase 6. [Verification](PHASE_5_VERIFICATION.md)
 
 ## Phase 4 review — 2026-12-09
 

@@ -1,9 +1,30 @@
 # Conversational memory
 
 ## Scope
-Session-scoped memory only. Firestore holds complete raw user/assistant messages and separate bounded summary/cursor. No vector embedding of chat, cross-session memory or Redis. Knowledge (active document chunks) is separate from history; old messages and summaries are not factual evidence. Removing a document does not erase chats or summaries automatically; deleting chat explicitly removes its messages/summary, subject to retention policy.
+Session-scoped memory only. SQLite is the default and the opt-in Firestore
+emulator stores the same raw user/assistant history. Knowledge comes from active
+document chunks. Old messages can resolve references. Removing a document
+preserves prior chats, and deleting a session removes its messages.
 
 P0: token-based sliding window with complete recent turns where possible. P1 target: batched incremental summary + token-based sliding window. Initial `.env.example` uses sliding_window; switch to incremental only after tests.
+
+## Phase 5 implementation
+
+- Fetch up to 64 successful assistant turns earlier than the active turn,
+  newest first, with the original user question for each. Keep the newest
+  contiguous suffix that fits and send it oldest first. A single oversized
+  newest turn leaves the window empty. Raw messages remain paginated over REST.
+- Calculate size from UTF-8 bytes of the JSON representation, including quotes,
+  escapes, role keys and delimiters. The 1,536-unit P0 maximum is conservative
+  for the mock. Generation preserves the original question, charges system and
+  framing, reserves output and fits evidence before optional history.
+- The mock rewriter accepts supported Indonesian/English follow-up forms with a
+  unique named place from recent user questions. It receives only a supported
+  form and a name up to 96 UTF-8 bytes, with a one-second default timeout. Its
+  output must exactly match the allowed template for that form and name. A
+  missing/ambiguous name, timeout, error or invalid response prompts clarification.
+- The budgets below describe P1 where they refer to the 3,072 trigger, summaries,
+  cached token counts and truncation. P0 keeps only whole turns and no summary.
 
 ## Parameters and budgets
 - Trigger 3072 tokens (summary + unsummarized completed turns; current query counted separately). Compact only when strictly above trigger, or if effective model budget is lower and compaction is needed to fit. Use actual model tokenizer when available; conservative estimates with safety margin otherwise. Counts in Firestore are estimates cached with tokenizer version; recalculate bounded history when model/tokenizer changes.

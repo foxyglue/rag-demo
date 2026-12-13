@@ -27,10 +27,13 @@ No VLM, picture description, or semantic image understanding is enabled.
 
 ## Retrieval
 
-### Phase 4 local implementation
+### Local mock implementation through Phase 5
 
 1. The session endpoint admits an authenticated, idempotent turn and snapshots
-   the document selection. The query rewriter passes the input through.
+   the document selection. After admission it reads recent complete turns from
+   this session. Standalone text goes straight to retrieval. A supported follow-up
+   with a single resolvable name uses a validated standalone rewrite. Ambiguity,
+   timeout or invalid rewrite returns a citation-free clarification.
 2. `MockEncoder` encodes the query in the same mock space as the ingestion
    worker. `SQLiteIndex.search` scans only owner and exact READY document/version
    pairs. It excludes a mismatched index payload fingerprint and uses normalized
@@ -46,13 +49,15 @@ No VLM, picture description, or semantic image understanding is enabled.
 4. Re-read lifecycle and ownership before assembling up to five current chunks.
    Deduplicate identical normalized raw text and skip near-duplicate chunks
    within a document at 80% overlap of unique three-word sequences. The system
-   message and the JSON user/evidence payload have separate roles. Preserve raw/contextualized text,
+   message and the JSON question/history/evidence payload have separate roles.
+   History and rewrite hints only resolve references. Preserve raw/contextualized text,
    headings, parser references and provenance fields. The application assigns
    source IDs and reads file names from authoritative version metadata.
 5. The mock size estimate charges one budget unit per UTF-8 byte of serialized
    input plus a 64-unit framing allowance. Document evidence can use up to 4,096,
    and the full input plus 1,024 reserved for output can use up to 8,192. The
-   effective limits also respect smaller provider limits. Skip whole chunks that
+   effective limits also respect smaller provider limits. After evidence, fit
+   up to 1,536 units of complete history into the remaining budget. Skip whole chunks that
    exceed remaining budget and reject a question that cannot fit with the system
    instructions. This estimate is a conservative local budget heuristic.
    A real provider must enforce limits with its tokenizer.

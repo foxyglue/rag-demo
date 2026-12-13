@@ -166,7 +166,8 @@ def register_chat(app: FastAPI, user: Callable[..., str], rag: Rag) -> None:
     async def ask(session_id: Identifier, request: Request, uid: User) -> Response:
         body = await read_payload(request, MessageInput)
         rag.validate_query(body.content)
-        # Jalanin function store.begin di threadpool krn bisa makan waktu lama, biar ga ngeblok event loop.
+        # Keep synchronous storage calls off the event loop.
+        # jalanin function store.begin di threadpool, karena ini bisa blocking
         result = await run_in_threadpool(
             store.begin, uid, session_id, body.client_request_id, body.content, body.retry_of
         )

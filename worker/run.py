@@ -7,7 +7,7 @@ from pathlib import Path
 from shared.config import load_settings
 from shared.documents import Documents
 from shared.index import MockEncoder, SQLiteIndex
-from shared.lifecycle import SQLiteRepository
+from shared.lifecycle import metadata_repository
 from shared.pipeline import pipeline_fingerprint
 from shared.storage import FileStorage
 from worker.ingestion import Ingestion, LocalQueue
@@ -18,7 +18,7 @@ def build_worker() -> Ingestion:
     settings = load_settings()
     root = settings.runtime_dir
     documents = Documents(
-        SQLiteRepository(root / "metadata.sqlite"),
+        metadata_repository(settings),
         FileStorage(root / "objects"),
         pipeline_fingerprint(),
         settings=settings,

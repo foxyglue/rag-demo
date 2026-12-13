@@ -1,5 +1,23 @@
 # Data model and lifecycle
 
+## Phase 5 conversational persistence — 2026-12-12
+
+- SQLite adds a partial index on completed attempts by session and sequence.
+  It selects at most 64 previous complete answers and joins their original user
+  messages. Successful retries are ordered by assistant completion sequence and
+  retain the original question. REST pagination still includes all raw messages.
+- The opt-in Firestore emulator uses `chat_owners/{sha256(uid)}/sessions/{id}`,
+  a `messages/{id}` subcollection, owner-scoped `requests/{sha256(request_id)}`
+  pointers, owner daily quota and a shared minute quota. The session stores the
+  next sequence and leased assistant ID/expiry. Only completed assistant records
+  have `completed_sequence`, so a bounded ordered query skips other records.
+- The same Firestore transaction reads the session lease and the
+  `ingestion_workspaces/{sha256(uid)}` lifecycle record before completing a
+  grounded attempt. A separate metadata backend would break that guarantee.
+- Session deletion first removes visibility and fences writers. Firestore then
+  removes messages and matching request pointers in batches of 32 messages.
+  A repeated DELETE can resume a tombstoned session if cleanup was interrupted.
+
 ## Phase 4 local sessions — 2026-12-09
 
 - `chat_sessions` in `metadata.sqlite` stores owner, title, selected document
@@ -7,7 +25,7 @@
 - `chat_attempts` stores a unique owner/request ID and a hash of session, original
   question and retry reference. The initial attempt stores the user message and
   its sequence. Every attempt has a distinct assistant ID and sequence. Retries
-  reference the existing user ID. No history is loaded into generation.
+  reference the existing user ID.
 - The assistant ID fences the writer. Admission creates a 60-second lease in the
   same transaction that writes the attempt and reserves quotas. A partial unique
   index enforces one streaming attempt per session. Message reads and new
@@ -22,7 +40,7 @@
 - `chat_quota` stores the latest UTC day bucket per user and fixed-minute bucket
   shared across the API. An accepted attempt consumes one reservation. Replay,
   conflicts and rolled-back admissions do not increment counters. These are
-  local gates. The Firestore session schema below is the future integration.
+  local gates.
 
 ## Phase 3 implementation boundary — 2026-12-02
 

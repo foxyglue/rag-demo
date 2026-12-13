@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     allow_paid_models: bool = False
     llm_fallback_enabled: bool = False
     queue_provider: Literal["local"] = "local"
+    metadata_provider: Literal["sqlite", "firestore_emulator"] = "sqlite"
     runtime_dir: Path = Path("data")
     firebase_project_id: str = ""
     max_file_mb: int = Field(default=20, ge=1, le=20)
@@ -30,10 +31,12 @@ class Settings(BaseSettings):
     max_document_context_tokens: int = Field(default=4096, ge=1, le=4096)
     max_total_context_tokens: int = Field(default=8192, ge=1, le=8192)
     max_output_tokens: int = Field(default=1024, ge=1, le=1024)
+    memory_target_tokens: int = Field(default=1536, ge=1, le=1536)
     max_chat_requests_per_user_day: int = Field(default=20, ge=1, le=20)
     max_chat_requests_shared_minute: int = Field(default=60, ge=1, le=60)
     generation_timeout_seconds: float = Field(default=30, gt=0, le=30)
     rerank_timeout_seconds: float = Field(default=2, gt=0, le=2)
+    rewrite_timeout_seconds: float = Field(default=1, gt=0, le=2)
 
     @model_validator(mode="after")
     def require_mock_only(self) -> "Settings":

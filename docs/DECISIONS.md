@@ -5,6 +5,41 @@ Status: design decisions from planning conversation, not implementation results.
 Current implementation evidence is recorded in the dated sections below; earlier
 Phase 2 "pending" notes are historical, superseded by ADR 25 and the final review.
 
+## Phase 7 integration plan — 2026-12-12
+
+- **ADR 36 — Wire opt-in AI adapters in Phase 7.** Connect Gemini document/query
+  encoding, FastEmbed BM25 and Qdrant hybrid retrieval in the same phase as
+  OpenRouter rewriting, reranking, streaming generation and batched summaries.
+  `LLMRewriter` uses the original question and bounded history to choose
+  pass-through, rewrite or clarification. The rule-based rewriter and local
+  mock runtime remain available for deterministic testing. Keep separate
+  fingerprints and collections for mock and provider vectors. Validate the
+  application wiring with doubles and synthetic fixtures in Phase 7, then
+  measure quality and run separately approved real-provider smoke tests in
+  Phase 8. Phase 9 handles cloud runtime integration and deployment approvals.
+  Paid routing and provider fallback stay disabled by default.
+  [Roadmap and integration matrix](ROADMAP.md#runtime-component-integration)
+
+## Phase 5 decisions — 2026-12-12
+
+- **ADR 34 — Complete-turn sliding window and rule-based mock rewriting.**
+  Read up to 64 successful assistant turns, join each to its original user
+  question and retain the newest complete suffix up to 1,536 UTF-8 bytes of
+  serialized history. Reserve generation evidence and output before adding
+  optional history. For the supported follow-up forms, require one named place
+  from user questions. A failed resolution yields clarification with empty
+  citations. This avoids retrieving a guessed subject after a rewrite failure.
+- **ADR 35 — Co-locate chat and authoritative document metadata.** SQLite
+  remains the default. The opt-in native Firestore emulator uses per-message
+  documents and a session lease. Commit reads current versions from the same
+  Firestore database transaction that stores the answer and citation snapshots.
+  Session deletion hides the parent and purges children in bounded batches.
+  An interrupted purge can resume on DELETE. SDK behavior checked on 2026-12-12.
+  [Firestore transactions](https://docs.cloud.google.com/firestore/native/docs/transaction-data-contention)
+  [Emulator behavior](https://docs.cloud.google.com/firestore/native/docs/emulator)
+- Real provider routing and cloud activation stay gated. No model ID, provider
+  version, quota configuration or dependency lock changed in Phase 5.
+
 ## Phase 4 decisions — 2026-12-09
 
 - **ADR 31 — Local mock retrieval pairs with the ingestion fingerprint.** Search

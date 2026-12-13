@@ -20,18 +20,21 @@ fingerprint. Context construction uses current READY versions, and stream and
 commit checks guard against late replacement or deletion.
 
 The generator receives separate system instructions and serialized untrusted
-evidence, with no tools. Citation IDs are resolved from application context and
+evidence and history, with no tools. History resolves references and never
+supplies facts or citation IDs. Citation IDs are resolved from application context and
 validated before persistence. SSE deltas remain provisional until completion.
 Any bytes already streamed before revocation can remain on the client. Citation
 snapshots preserve history, and source access uses current exact-version
 authorization. Application error frames omit raw provider errors and inputs.
 
 Local quota reserves one admission per attempt, up to 20 per user per UTC day
-and 60 shared per fixed minute by default. Each attempt allows one query encode,
-one optional rerank and one generation stream. The request body, question,
+and 60 shared per fixed minute by default. Each attempt allows one bounded mock
+rewrite, one query encode, one optional rerank and one generation stream. The request body, question,
 context, output and time are bounded. Retry requires a new explicit request ID;
 there are at most three retries per user turn. The counters and leases are stored
-in SQLite. These controls apply to the mock runtime and do not establish upstream
+in SQLite by default or in the local Firestore emulator. A Firestore chat commit
+reads the lease and current document versions in the same database transaction.
+These controls apply to the mock runtime and do not establish upstream
 RPM/TPM/RPD, privacy guarantees or public-deployment readiness.
 
 Phase 3 boundary: Firebase JWTs use Google's verifier for signature/audience/expiry,

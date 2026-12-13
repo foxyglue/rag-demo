@@ -14,6 +14,7 @@ from test_lifecycle import SyntheticParser, add
 
 from backend.chat_store import Attempt, ChatStore
 from backend.main import create_app
+from backend.memory import estimate
 from backend.rag import (
     ABSTAIN,
     SYSTEM,
@@ -21,7 +22,6 @@ from backend.rag import (
     MockGenerator,
     Rag,
     build_context,
-    estimate,
 )
 from shared.config import Settings
 from shared.documents import Documents

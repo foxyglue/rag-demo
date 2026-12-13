@@ -6,12 +6,11 @@ A scalable, document-grounded conversational RAG portfolio PoC. Users upload and
 React + TypeScript + Vite + TanStack Router/Query + Tailwind/shadcn; FastAPI; separate Docling CPU worker; Google Cloud Storage, Firestore, Firebase Auth, Cloud Tasks; Qdrant Cloud with dense Gemini embeddings and FastEmbed BM25; OpenRouter for generation, rewriting, summarization and dedicated reranking; optional Gemini generation fallback; Docker Compose and Cloud Run.
 
 ## Getting started
-Phase 4 adds authenticated sessions and document-grounded SSE chat to the Phase 3
-CPU ingestion and lifecycle flow. The default runtime uses **mock AI, SQLite and
-private local files**. The frontend remains a health page. Session history is
-available via REST, and each question is processed independently. The first
+Phase 5 adds bounded session history and conditional follow-up rewriting to the
+authenticated SSE chat. The default runtime uses **mock AI, SQLite and private
+local files**. The frontend remains a health page. The first
 worker build downloads public CPU packages and pinned model weights and uses
-several GB of local disk. [Phase 4 verification](docs/PHASE_4_VERIFICATION.md)
+several GB of local disk. [Phase 5 verification](docs/PHASE_5_VERIFICATION.md)
 
 Prerequisites: Git, Docker Desktop with its Linux engine and Compose v2; for native development, Python 3.12, uv 0.13, Node.js 24 and working npm. Run commands from the project root in PowerShell. The first build downloads public images and packages and uses local disk/RAM.
 
@@ -40,6 +39,8 @@ docker compose down
 | `backend/main.py` | FastAPI API factory and `/healthz` |
 | `backend/chat_api.py` | Session REST, authenticated SSE and disconnect cleanup |
 | `backend/chat_store.py` | Durable sessions, attempt reservations, leases and final citation snapshots |
+| `backend/firestore_chat.py` | Opt-in emulator chat with durable lease, quota and document checks |
+| `backend/memory.py` | Recent complete turns and deterministic mock reference resolution |
 | `backend/rag.py` | Retrieval orchestration, text reranking, evidence budget and stream validation |
 | `worker/main.py`, `worker/run.py` | Worker health plus local dispatcher/reconciler; CLI can run one scan |
 | `shared/config.py` | Small shared configuration boundary; no persistent in-memory state |
@@ -94,7 +95,15 @@ function npm { & node 'C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js' 
 
 The Phase 1 checks used this workaround without changing the global toolchain.
 
-## Try Core RAG
+## Try conversational RAG
+
+The synthetic test runs a standalone question about Museum Aruna and then
+rewrites `Kapan tutupnya?` for retrieval. It checks citations, replay and
+session isolation with both SQLite and a Firestore double.
+
+```powershell
+uv run --locked --no-sync pytest tests/test_conversation.py -k conditional_rewrite
+```
 
 The following test exercises worker indexing, authenticated SSE, a persisted
 answer, and exact-version source access with synthetic documents. It needs
@@ -127,6 +136,26 @@ Remove-Variable token, headers
 The fetch contract describes replay, retry and the citation source path.
 [API contract](docs/API_CONTRACT.md)
 
+## Optional local Firestore emulator
+
+Start the Firestore emulator separately on `127.0.0.1:8080`. Use the existing
+optional `cloud` dependency group and set these values in the shell. The API
+and native worker must use the same metadata settings and runtime directory.
+
+```powershell
+uv sync --locked --all-groups
+$env:METADATA_PROVIDER = 'firestore_emulator'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+$env:RUNTIME_DIR = '.cache/emulator-runtime'
+$env:RUN_FIRESTORE_EMULATOR_TESTS = '1'
+uv run --locked --no-sync pytest tests/test_conversation.py -k firestore_emulator_sdk_roundtrip
+```
+
+After the smoke test, unset `RUN_FIRESTORE_EMULATOR_TESTS` before running the
+default suite. For an interactive run, keep the first three settings and start
+the native API and worker as described above. Use synthetic data. Compose still
+selects SQLite by default. [Emulator setup](https://docs.cloud.google.com/firestore/native/docs/emulator)
+
 ## Checks
 
 From the root:
@@ -150,7 +179,8 @@ npm run build
 npm audit
 ```
 
-Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases. Set
+Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases and
+one opt-in Firestore emulator test. Set
 `RUN_DOCLING_TESTS=1` after preparing model/OCR prerequisites to run them. FastEmbed
 and Docling are worker-only dependencies in images. Cloud SDKs are in the
 optional `cloud` group and existing adapters use doubles in tests. The Core RAG
@@ -159,6 +189,7 @@ retrieval quality, product IAM and cloud task delivery require separate
 verification. [Phase 4 verification](docs/PHASE_4_VERIFICATION.md)
 
 ## Documentation
+- [Phase 5 verification](docs/PHASE_5_VERIFICATION.md) — Conversational baseline, mock and emulator checks, remaining gates
 - [Phase 4 verification](docs/PHASE_4_VERIFICATION.md) — Core RAG workflow, commands, checks and open gates
 - [Phase 3 verification](docs/PHASE_3_VERIFICATION.md) — implemented lifecycle, commands, actual tests and limitations
 - [Phase 3 initial prompt](docs/PHASE_3_PROMPT.md) — historical scope/authorization handoff

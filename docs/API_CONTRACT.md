@@ -20,7 +20,7 @@ Base `/api/v1`; JSON except multipart uploads and SSE. Bearer Firebase ID token 
 | PATCH /sessions/{id} | title or selected_document_ids | session |
 | GET /sessions/{id}/messages | cursor, limit | messages, citations, statuses |
 | POST /sessions/{id}/messages | content, client_request_id, optional retry_of | SSE for a new attempt, JSON for replay or preflight error |
-| DELETE /sessions/{id} | none | 204 (local cascade) |
+| DELETE /sessions/{id} | none | 204 (session and message removal) |
 
 Health is `GET /healthz` at the API/worker root, outside `/api/v1`, without user
 authentication or provider calls. Phase 3 implements document/job routes and
@@ -30,7 +30,7 @@ locally. Authenticated delivery through `/internal/jobs/run` is planned for Phas
 
 Phase 3 specifics: `Idempotency-Key` is required on upload/replacement/reindex/delete/retry. Replay returns the same operation IDs; changed request reuse returns 409. Retry never resets the four-attempt budget. Malformed/unsupported input is 422, size/page/archive expansion is 413, quota is 429. Lists use a stable opaque document-ID cursor, default 20/max 100. All owner mismatches return 404. Source is a no-store attachment available only for the exact current active version, revalidated after reading bytes. PATCH accepts only `display_name`. Reindex accepts optional `{ocr_mode}`. Document responses use UTC ISO timestamps; internal leases use epoch seconds. Status errors expose safe codes only. Upload hard body cap is 21 MiB including multipart framing; actual file cap is 20 MiB or the configured lower value. Force OCR is PDF-only; office bitmap OCR is not claimed.
 
-### Phase 4 session semantics
+### Session semantics
 
 - Send JSON `{}` to create a default session, or supply a title and up to 20
   `selected_document_ids`. A missing or null selection searches all eligible
@@ -53,6 +53,10 @@ Phase 3 specifics: `Idempotency-Key` is required on upload/replacement/reindex/d
   new ID and `retry_of` set to its assistant message ID. Up to three retries
   reference the same user message. Session deletion removes its messages and
   request IDs and fences any stream still running.
+- Phase 5 keeps original question text in message history. A bounded window of
+  successful turns can resolve a follow-up for retrieval. An unresolved supported
+  follow-up returns a clarification with empty `citations` and normal `done`.
+  A replay returns persisted JSON without repeating rewrite or generation.
 
 Internal worker `POST /internal/jobs/run` receives job_id/doc_id/version_id/owner_id only, authenticates Cloud Tasks OIDC via Cloud Run IAM. Fetch authoritative state rather than trusting body. 2xx after durable terminal state; retryable non-2xx for transient failure. Health endpoints should not call AI providers. No direct external worker invocation.
 

@@ -123,5 +123,5 @@ layers. Existing Compose services were not recreated for this check.
   smoke test. No real inference, cloud mutation, deployment, commit or push
   occurred during Phase 4.
 
-[Run the local example](../README.md#try-core-rag) and
+[Run the local example](../README.md#try-conversational-rag) and
 [review the REST/SSE contract](API_CONTRACT.md).

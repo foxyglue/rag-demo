@@ -1,11 +1,11 @@
 # System architecture
 
-Implementation status (2026-12-09). Phase 4 adds authenticated local sessions and
-streaming Core RAG to Phase 3 ingestion and versioning. API and worker share a
-local volume with SQLite metadata, filesystem objects and a SQLite mock vector
-index. AI runs in mock mode. The frontend is a health page. The diagrams below
-describe the target topology; the verification report diagrams describe the
-running Phase 4 path. [Phase 4 verification](PHASE_4_VERIFICATION.md)
+Implementation status (2026-12-12). Phase 5 adds sliding-window history and
+conditional rewriting to authenticated SSE chat. API and worker share SQLite
+metadata, filesystem objects and a SQLite mock index by default. The native
+Firestore emulator path puts chat state and authoritative document metadata in
+one emulator database. AI runs in mock mode and the frontend is a health page.
+The diagrams below describe the target topology. [Phase 5 verification](PHASE_5_VERIFICATION.md)
 
 ```mermaid
 flowchart TD

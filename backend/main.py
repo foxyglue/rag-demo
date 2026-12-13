@@ -14,11 +14,12 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from backend.auth import verify_token
 from backend.chat_api import register_chat
 from backend.chat_store import ChatStore
+from backend.firestore_chat import FirestoreChatStore
 from backend.rag import Rag
 from shared.config import load_settings
 from shared.documents import Documents
 from shared.index import SQLiteIndex
-from shared.lifecycle import Problem, SQLiteRepository
+from shared.lifecycle import FirestoreRepository, Problem, SQLiteRepository, metadata_repository
 from shared.pipeline import pipeline_fingerprint
 from shared.storage import FileStorage
 
@@ -32,7 +33,7 @@ def create_app(
     app = FastAPI(title="rag-demo API", version="0.1.0")
     if documents is None:
         documents = Documents(
-            SQLiteRepository(settings.runtime_dir / "metadata.sqlite"),
+            metadata_repository(settings),
             FileStorage(settings.runtime_dir / "objects"),
             pipeline_fingerprint(),
             settings=settings,
@@ -87,13 +88,22 @@ def create_app(
     User: TypeAlias = Annotated[str, Depends(user)]  # noqa: UP040 - evaluated FastAPI metadata
     Key: TypeAlias = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]  # noqa: UP040
 
-    if rag is None and isinstance(service.repo, SQLiteRepository):
-        rag = Rag(
-            ChatStore(service.repo, settings, service.fingerprint),
-            SQLiteIndex(service.repo.path.parent / "index-mock.sqlite"),
-            settings,
-        )
+    if rag is None:
+        if isinstance(service.repo, SQLiteRepository):
+            rag = Rag(
+                ChatStore(service.repo, settings, service.fingerprint),
+                SQLiteIndex(service.repo.path.parent / "index-mock.sqlite"),
+                settings,
+            )
+        elif isinstance(service.repo, FirestoreRepository):
+            rag = Rag(
+                FirestoreChatStore(service.repo, settings, service.fingerprint),
+                SQLiteIndex(settings.runtime_dir / "index-mock.sqlite"),
+                settings,
+            )
     if rag is not None:
+        if rag.store.repo is not service.repo:
+            raise ValueError("Chat and document metadata must share the authoritative repository")
         register_chat(app, user, rag)
 
     async def upload(request: Request, uid: str, key: str, doc_id: str | None) -> dict[str, Any]:

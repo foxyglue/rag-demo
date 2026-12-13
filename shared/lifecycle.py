@@ -2,10 +2,14 @@
 
 import hashlib
 import json
+import os
+import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
+
+from shared.config import Settings
 
 State = dict[str, Any]
 T = TypeVar("T")
@@ -72,32 +76,54 @@ class FirestoreRepository:
     def __init__(self, client: Any):
         self.client = client
 
-    def mutate(self, uid: str, change: Callable[[State], T]) -> T:
+    def transaction(self, change: Callable[[Any], T]) -> T:
         from google.cloud import firestore
 
-        ref = self.client.collection("ingestion_workspaces").document(owner_key(uid))
+        result: T = firestore.transactional(change)(self.client.transaction())
+        return result
 
-        @firestore.transactional
+    def workspace(self, uid: str) -> Any:
+        return self.client.collection("ingestion_workspaces").document(owner_key(uid))
+
+    def read_workspace(self, transaction: Any, uid: str) -> State:
+        record = self.workspace(uid).get(transaction=transaction, timeout=3).to_dict()
+        state: State = json.loads(record["body"]) if record else empty_state()
+        return state
+
+    def mutate(self, uid: str, change: Callable[[State], T]) -> T:
         def apply(transaction: Any) -> T:
-            snapshot = ref.get(transaction=transaction)
-            record = snapshot.to_dict() or {}
-            state = json.loads(record["body"]) if record else empty_state()
+            state = self.read_workspace(transaction, uid)
             before = json.dumps(state, ensure_ascii=True)
             result = change(state)
             body = json.dumps(state, ensure_ascii=True)
             if len(body.encode()) > 800_000:
                 raise Problem("METADATA_LIMIT", 429)
             if body != before:
-                transaction.set(ref, {"uid": uid, "body": body})
+                transaction.set(self.workspace(uid), {"uid": uid, "body": body})
             return result
 
-        result: T = apply(self.client.transaction())
-        return result
+        return self.transaction(apply)
 
     def owners(self) -> list[str]:
         return [
             doc.to_dict()["uid"] for doc in self.client.collection("ingestion_workspaces").stream()
         ]
+
+
+def metadata_repository(settings: Settings) -> SQLiteRepository | FirestoreRepository:
+    if settings.metadata_provider == "sqlite":
+        return SQLiteRepository(settings.runtime_dir / "metadata.sqlite")
+
+    host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
+    match = re.fullmatch(r"(?:127\.0\.0\.1|\[::1\]):([0-9]{1,5})", host)
+    if match is None or not 1 <= int(match[1]) <= 65535:
+        raise RuntimeError(
+            "Firestore requires FIRESTORE_EMULATOR_HOST on an explicit loopback port"
+        )
+    from google.cloud import firestore
+
+    # The SDK uses anonymous credentials when FIRESTORE_EMULATOR_HOST is set.
+    return FirestoreRepository(firestore.Client(project="demo-rag"))
 
 
 def document(state: State, doc_id: str) -> State:
