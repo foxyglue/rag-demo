@@ -5,6 +5,30 @@ Status: design decisions from planning conversation, not implementation results.
 Current implementation evidence is recorded in the dated sections below; earlier
 Phase 2 "pending" notes are historical, superseded by ADR 25 and the final review.
 
+## Keputusan Phase 6 — 2026-12-13
+
+- **ADR 37 — Sesi Firebase dan cache privat per akun.** Login Google memakai
+  Firebase Web SDK dengan persistensi per tab. API tetap memverifikasi token
+  yang dikirim lewat header Bearer. Klien mencoba refresh token sekali untuk
+  HTTP 401. Logout atau pergantian UID membatalkan request dan membuang query,
+  mutation, serta state layar akun sebelumnya. Jalur Playwright memakai double
+  melalui konfigurasi Vite khusus tes. [Firebase Auth API](https://firebase.google.com/docs/reference/js/auth), [persistensi Firebase](https://firebase.google.com/docs/auth/web/auth-state-persistence)
+- **ADR 38 — API satu origin dan commit jawaban dari SSE.** Vite dan Nginx
+  meneruskan REST/SSE tanpa response buffering. Nginx menonaktifkan buffering
+  request pada jalur API dan membatasi body ke 21 MiB. Delta bersifat
+  sementara sampai `done`. Setelah koneksi putus, pengguna dapat memeriksa
+  replay dengan payload dan ID yang sama sebelum membuat retry baru. Viewer
+  mengambil attachment versi persis melalui request berautentikasi dan
+  membuang object URL saat modal ditutup. Jawaban ditampilkan sebagai teks.
+  [Dokumentasi proxy Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+- **ADR 39 — shadcn/ui Base UI untuk ruang baca Phase 6.** Primitif registry
+  ada di `frontend/src/components/ui/` dan komponen aplikasi di
+  `frontend/src/component/`. Chat memakai primitif transkrip dengan data dari
+  API Phase 6. Viewer sitasi memakai panel dengan fokus terkelola, dan langkah
+  hapus memakai dialog konfirmasi. Typeface IBM Plex Sans dikirim dari bundle
+  lokal. CSS global memetakan token ruang baca, dan Docker memasukkan folder
+  komponen secara eksplisit. [Panduan shadcn untuk Vite](https://ui.shadcn.com/docs/installation/vite)
+
 ## Phase 7 integration plan — 2026-12-12
 
 - **ADR 36 — Wire opt-in AI adapters in Phase 7.** Connect Gemini document/query

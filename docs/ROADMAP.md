@@ -3,11 +3,13 @@
 Phases 1 and 2 are complete as of 2026-11-29. Phase 3 passed local/mock
 acceptance on 2026-12-02. Phase 4 passed local/mock acceptance on 2026-12-09.
 Phase 5 passed local/mock and local Firestore emulator acceptance on 2026-12-12.
-Phases 6–10 are pending. Earlier dated progress notes below are historical.
+Phase 6 passed local/mock frontend acceptance on 2026-12-13. Phases 7–10 are
+pending. Earlier dated progress notes below are historical.
 Never activate billing or purchase credits without approval.
 [Phase 3 verification](PHASE_3_VERIFICATION.md),
 [Phase 4 verification](PHASE_4_VERIFICATION.md),
-[Phase 5 verification](PHASE_5_VERIFICATION.md)
+[Phase 5 verification](PHASE_5_VERIFICATION.md),
+[Phase 6 verification](PHASE_6_VERIFICATION.md)
 
 | Phase | Deliverables | Acceptance / stop gate |
 |---|---|---|
@@ -39,7 +41,7 @@ deterministic inputs and outputs.
 | Memory and quotas | Sliding window, lease, replay and durable app quotas are implemented. The mock context budget uses a UTF-8 byte estimate. | Phase 5 verified bounded history, restart, replay and lease recovery. Phase 2 ran a synthetic OpenRouter summary request. | **Phase 7** — Add batched summaries with a durable cursor, provider-appropriate token accounting and per-call quota reservations. Preserve raw history and ground citations in active documents. **Phase 8** — Measure context retention, follow-up quality, usage and call cost. |
 | Sessions, document metadata and files | SQLite and `FileStorage` serve the local application. Firestore chat and metadata share the opt-in emulator database. `GCSStorage` is available as an adapter. | Phase 3 verified local storage. Phase 5 verified Firestore chat through a double and SDK emulator. Phase 2 ran separate GCS and Firestore cloud round-trips via setup scripts. | **Phase 9** — Wire cloud Firestore and GCS using service identities. In Firestore, check the lease and active document versions in the same transaction as the final answer. Keep local data separate. |
 | Parsing and task delivery | The worker uses CPU Docling/Tesseract. `SyntheticParser` is a test double. The local dispatcher recovers durable jobs from metadata. | Phase 3 exercised production parser code with native PDF/DOCX/PPTX and offline image OCR fixtures. Phase 2 checked the Cloud Tasks queue and IAM during setup. | **Phase 8** — Measure OCR and CPU usage. **Phase 9** — Wire Cloud Tasks to the private worker with OIDC, bounded retries and recovery. |
-| Auth and frontend | The backend verifies Firebase ID tokens. The frontend shows health. Tests inject a verifier or stub browser fetch. | Phase 3 verified token signatures and user isolation with test credentials. Phase 2 checked Firebase configuration. | **Phase 6** — Add Firebase sign-in and chat/document screens using REST and SSE. **Phase 9** — Verify deployed auth configuration and isolation. |
+| Auth and frontend | Firebase Google sign-in, Chat and Dokumen share the REST and SSE proxy. The backend verifies Firebase ID tokens and workspace ownership. | Phase 6 verified browser workflows and keyboard access with auth doubles, SQLite and mock AI. Phase 3 verified JWT signatures with synthetic certificates. | **Phase 9** — Verify deployed auth configuration and isolation. |
 
 Keep test doubles, synthetic fixtures and HTTP stubs in automated suites. Use
 mock AI for automated and large load tests. Phase 2 smoke checks establish
@@ -56,6 +58,20 @@ Cloud provisioning, deployment and paid inference require separate approval.
 Phase 2 setup evidence and configuration are recorded in its guide. P0
 completion requires an approved minimal cloud deployment. P1 target modes
 require later validation and configuration. [Phase 2 setup](PHASE_2_SETUP.md)
+
+## Review Phase 6 — 2026-12-13
+
+**Acceptance frontend lokal/mock lulus.** Playwright dengan auth double
+mencakup login/logout, sesi kedaluwarsa, isolasi dua pengguna, unggah hingga
+READY, chat dengan delta bertahap, replay, retry, replacement, delete,
+sitasi versi yang tidak tersedia, dan navigasi keyboard. Proxy Nginx terbukti
+meneruskan delta sebelum upstream mengirim `done`. Pengujian akun Firebase
+nyata tetap memerlukan persetujuan terpisah. Tunggu persetujuan sebelum
+Phase 7. [Verifikasi dan batas pengujian](PHASE_6_VERIFICATION.md)
+
+Redesign ruang baca menambahkan shadcn/ui Base UI. Alur browser, fokus
+keyboard, dan layout desktop/mobile diverifikasi ulang.
+[Verifikasi redesign](PHASE_6_VERIFICATION.md#redesign-ruang-baca)
 
 ## Phase 5 review — 2026-12-12
 

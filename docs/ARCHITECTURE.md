@@ -1,11 +1,11 @@
 # System architecture
 
-Implementation status (2026-12-12). Phase 5 adds sliding-window history and
-conditional rewriting to authenticated SSE chat. API and worker share SQLite
+Implementation status (2026-12-13). Phase 6 adds authenticated Chat and Dokumen
+screens on the same origin as the API proxy. API and worker share SQLite
 metadata, filesystem objects and a SQLite mock index by default. The native
 Firestore emulator path puts chat state and authoritative document metadata in
-one emulator database. AI runs in mock mode and the frontend is a health page.
-The diagrams below describe the target topology. [Phase 5 verification](PHASE_5_VERIFICATION.md)
+one emulator database. AI runs in mock mode.
+The diagrams below describe the target topology. [Phase 6 verification](PHASE_6_VERIFICATION.md)
 
 ```mermaid
 flowchart TD

@@ -6,13 +6,19 @@ A scalable, document-grounded conversational RAG portfolio PoC. Users upload and
 React + TypeScript + Vite + TanStack Router/Query + Tailwind/shadcn; FastAPI; separate Docling CPU worker; Google Cloud Storage, Firestore, Firebase Auth, Cloud Tasks; Qdrant Cloud with dense Gemini embeddings and FastEmbed BM25; OpenRouter for generation, rewriting, summarization and dedicated reranking; optional Gemini generation fallback; Docker Compose and Cloud Run.
 
 ## Getting started
-Phase 5 adds bounded session history and conditional follow-up rewriting to the
-authenticated SSE chat. The default runtime uses **mock AI, SQLite and private
-local files**. The frontend remains a health page. The first
-worker build downloads public CPU packages and pinned model weights and uses
-several GB of local disk. [Phase 5 verification](docs/PHASE_5_VERIFICATION.md)
+Phase 6 menghubungkan layar Chat dan Dokumen ke API terautentikasi. Runtime
+default memakai **AI mock, SQLite, dan file privat lokal**. Build worker
+pertama mengunduh paket CPU dan bobot model publik yang dipin, serta memakai
+beberapa GB disk lokal. [Verifikasi Phase 6](docs/PHASE_6_VERIFICATION.md)
 
 Prerequisites: Git, Docker Desktop with its Linux engine and Compose v2; for native development, Python 3.12, uv 0.13, Node.js 24 and working npm. Run commands from the project root in PowerShell. The first build downloads public images and packages and uses local disk/RAM.
+
+Untuk login interaktif, gunakan project Firebase dengan Google sign-in dan
+hostname frontend lokal yang sudah diizinkan. Isi `FIREBASE_PROJECT_ID` dan
+empat nilai publik `VITE_FIREBASE_*` di `.env` root. Kedua project ID Firebase
+harus sama. Vite membaca pengaturan saat mulai. Compose meneruskan nilai
+publik sebagai argumen build, jadi build ulang image frontend setelah nilainya
+berubah. Health check tetap berjalan tanpa konfigurasi Firebase.
 
 ```powershell
 docker compose config --quiet
@@ -24,6 +30,20 @@ docker compose ps
 ```
 
 Open [the frontend](http://localhost:5173). API health and the frontend proxy return `status=ok`, `service=api`, `mode=mock`; the internal worker returns `service=worker`. The worker has no published host port. API/frontend ports bind to loopback only. `--wait` checks container health after the build; initial downloads can take several minutes.
+
+### Alur UI lokal
+
+1. Pilih **Masuk dengan Google**.
+2. Buka **Dokumen**, pilih **Tambah dokumen**, unggah PDF, DOCX, atau PPTX
+   sintetis, lalu tunggu status **Siap**.
+3. Buka **Chat**, buat sesi, simpan cakupan dokumen bila perlu, dan kirim
+   pertanyaan yang menyebut istilah dalam dokumen. Default mock mencari
+   kecocokan teks.
+4. Tunggu jawaban terkonfirmasi, lalu pilih sitasi untuk membuka panel sumber,
+   melihat halaman yang tersedia, dan membuka PDF atau mengunduh file. Sitasi lama tetap ada di
+   riwayat dan menampilkan **Sumber tidak tersedia** setelah versi diganti
+   atau dokumen dihapus.
+5. Pilih **Keluar** untuk mengakhiri sesi dan membersihkan cache privat.
 
 ```powershell
 docker compose logs --tail 30
@@ -44,7 +64,7 @@ docker compose down
 | `backend/rag.py` | Retrieval orchestration, text reranking, evidence budget and stream validation |
 | `worker/main.py`, `worker/run.py` | Worker health plus local dispatcher/reconciler; CLI can run one scan |
 | `shared/config.py` | Small shared configuration boundary; no persistent in-memory state |
-| `frontend/` | React/TypeScript, Vite, TanStack Router/Query, Tailwind; health page only |
+| `frontend/` | Firebase sign-in, Chat, Dokumen, viewer sitasi, serta tes Vitest dan Playwright |
 | `pyproject.toml`, `uv.lock` | Shared Python dependencies and exact resolution; dev tools excluded from images |
 | `frontend/package-lock.json` | Exact frontend dependency resolution; installed with `npm ci` |
 | `compose.yaml`, service Dockerfiles | Three independently built local images; Nginx serves the static frontend |
@@ -80,11 +100,10 @@ npm ci
 npm run dev
 ```
 
-Vite/Nginx currently proxy `/healthz` only. Use API port 8000 directly for document
-and session calls. Stop Compose before using the same native ports. UI login and
-chat/document screens remain Phase 6. Local queue hints are bounded and
-non-durable. Authoritative jobs survive restarts and are rediscovered from
-SQLite. Cloud Run persistence requires a separate integration.
+Vite dan Nginx meneruskan `/healthz` dan `/api/v1/` ke FastAPI dari origin
+frontend yang sama. Jalur POST chat meneruskan SSE secara bertahap. Hentikan
+Compose sebelum menggunakan port yang sama untuk proses native. Job disimpan
+di SQLite dan ditemukan ulang oleh worker setelah proses dimulai kembali.
 
 On the inspected Windows host, Python on PATH was an MSYS build incompatible with uv, but uv found a normal Python 3.12 installation. If needed, supply its path with `uv sync --locked --python 'path/to/python.exe'`. The npm PowerShell shim on PATH was broken; its installed CLI works directly:
 
@@ -179,6 +198,18 @@ npm run build
 npm audit
 ```
 
+Untuk pengujian browser, siapkan dependensi Python dengan `uv sync --locked
+--all-groups` dari root lalu jalankan dari `frontend/`:
+
+```powershell
+npx playwright install chromium
+npm run test:browser
+```
+
+Playwright menyalakan API uji pada 8016 dan Vite pada 5174, keduanya di
+loopback. Tes memakai berkas sintetis, worker lokal, SQLite, dan double auth.
+Untuk menggunakan Edge lokal, set `PLAYWRIGHT_CHANNEL=msedge` di shell.
+
 Default Python checks use mock AI/HTTP and skip five opt-in CPU parser cases and
 one opt-in Firestore emulator test. Set
 `RUN_DOCLING_TESTS=1` after preparing model/OCR prerequisites to run them. FastEmbed
@@ -189,6 +220,7 @@ retrieval quality, product IAM and cloud task delivery require separate
 verification. [Phase 4 verification](docs/PHASE_4_VERIFICATION.md)
 
 ## Documentation
+- [Phase 6 verification](docs/PHASE_6_VERIFICATION.md) — frontend, alur pengujian dan batas acceptance
 - [Phase 5 verification](docs/PHASE_5_VERIFICATION.md) — Conversational baseline, mock and emulator checks, remaining gates
 - [Phase 4 verification](docs/PHASE_4_VERIFICATION.md) — Core RAG workflow, commands, checks and open gates
 - [Phase 3 verification](docs/PHASE_3_VERIFICATION.md) — implemented lifecycle, commands, actual tests and limitations
